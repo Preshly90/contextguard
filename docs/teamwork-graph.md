@@ -1,0 +1,80 @@
+# Teamwork Graph in ContextGuard
+
+ContextGuard reads connected organisational context from the Atlassian
+Teamwork Graph. This note records what is genuinely available, what
+the app does with it, and where the limits are.
+
+## Availability, checked 13 December 2026
+
+- The Teamwork Graph Consumption API entered Preview on 15 October
+  2026 and is available to all users in Forge Preview.
+  Source: https://developer.atlassian.com/platform/teamwork-graph/changelog/
+- Forge apps call it with `api.asUser().requestTeamworkGraph(query,
+  variables, operationName)` in the backend, or `requestTeamworkGraph`
+  from `@forge/bridge` in the frontend. ContextGuard uses the backend
+  form so the Rovo agent and MCP tools get the same context.
+  Source: https://developer.atlassian.com/platform/forge/call-the-teamwork-graph-api/
+- Queries are curated GraphQL fields or persisted Cypher. Raw Cypher
+  at request time is not available to new apps. Curated fields need
+  no registration.
+  Source: https://developer.atlassian.com/platform/teamwork-graph/curated-queries/
+- Operation names must match the `[company]_[operation]` shape.
+  ContextGuard uses `contextguard_issueGraph` and
+  `contextguard_pagePeople`. Invalid names can fail with HTTP 200
+  plus GraphQL errors, so the code checks the errors array, not only
+  the HTTP status.
+- Scopes are read-only and per object type, and must be granted by a
+  site or organisation admin. Missing scopes do not error. Results
+  silently omit unreadable types or return empty, so an empty graph
+  result is ambiguous and the dashboard labels it as such.
+  Source: https://developer.atlassian.com/platform/teamwork-graph/scopes/
+
+## What ContextGuard queries
+
+For up to three linked Jira issues per analysis, one operation reads:
+
+- `jiraWorkItemHierarchy`: parent, child, blocking, blocked-by and
+  linked work items.
+- `jiraWorkItemLinkedExternalPullRequests`: pull requests linked to
+  the work item in the graph.
+- `jiraWorkItemGoals`: goals the work item contributes to.
+
+For up to three related Confluence pages, one operation reads:
+
+- `confluencePageContributors`: people who contributed to the page.
+- `confluencePageLinkedConfluencePages`: pages linked from it.
+
+Arguments are ARIs built from the site cloud id:
+`ari:cloud:jira:{cloudId}:issue/{numericIssueId}` and
+`ari:cloud:confluence:{cloudId}:page/{pageId}`.
+
+## Scopes requested
+
+Least privilege for the fields above:
+
+- `read:graph:issue:jira`
+- `read:graph:goal:atlassian`
+- `read:graph:pull-request:external`
+- `read:graph:page:confluence`
+- `read:graph:user:atlassian`
+
+Adding these scopes makes the next deployment a major version upgrade
+that needs admin approval on each site. Forge lint confirms this.
+
+## Honest labelling
+
+Graph relationships are merged with relationships assembled from the
+retrieved Jira, Bitbucket and Confluence records. The result is
+labelled Teamwork Graph only when at least one relationship actually
+came from the graph. When the graph returns nothing or errors, the
+dashboard shows connected context assembled from the records and
+explains that graph scopes may not be granted yet. Nothing is
+fabricated.
+
+## Verification status
+
+Implemented and unit tested with stubbed graph responses, including
+success, empty and GraphQL-error shapes. Not yet verified live: that
+needs the major-version deployment, admin scope grant, and a check on
+the demo site. Until then, live behaviour is unproven and the
+fallback labelling is what users will see if scopes are missing.

@@ -46,14 +46,18 @@ const Resolver = (
 import type { CreateFollowUpRequest, RiskFinding } from "../contracts";
 import {
   UpstreamError,
+  addFindingsComment,
   analyzeLivePullRequest,
   analyzeSuppliedContext,
   buildFollowUpRequest,
   browseIssueUrl,
+  fetchProjectIntelligence,
+  linkFollowUpToIssues,
   normaliseJiraIssue,
   parseCriticalPaths,
   parseStaleDays,
   summariseResult,
+  transitionIssueToInProgress,
   type AnalysisPorts,
   type RawJson,
 } from "./service";
@@ -160,7 +164,7 @@ const ports: AnalysisPorts = {
     const response = await api
       .asUser()
       .requestJira(
-        route`/rest/api/3/issue/${issueKey}?fields=summary,status,priority,updated,issuelinks,labels,description`,
+        route`/rest/api/3/issue/${issueKey}?fields=summary,status,priority,updated,issuelinks,labels,description,assignee,reporter`,
       );
     return readJson("Jira", response);
   },
@@ -206,6 +210,115 @@ const ports: AnalysisPorts = {
     });
     return readJson("Jira", response);
   },
+
+  async searchConfluence(cql) {
+    const response = await api
+      .asUser()
+      .requestConfluence(
+        route`/wiki/rest/api/search?cql=${cql}&limit=5&expand=content.space,content.version`,
+        { headers: { Accept: "application/json" } },
+      );
+    return readJson("Confluence", response);
+  },
+
+  async requestTeamworkGraph(query, variables, operationName) {
+    const response = await api
+      .asUser()
+      .requestTeamworkGraph(query, variables, operationName);
+    // GraphQL errors arrive with HTTP 200, so parse without the
+    // non-2xx shortcut and let the service read the errors array.
+    const text = await response.text();
+    try {
+      return asRecord(JSON.parse(text));
+    } catch {
+      throw new UpstreamError(
+        "Teamwork Graph",
+        response.status,
+        "response was not JSON",
+      );
+    }
+  },
+
+  async searchJiraIssues(jql) {
+    const response = await api
+      .asUser()
+      .requestJira(route`/rest/api/3/search/jql`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          jql,
+          maxResults: 50,
+          fields: [
+            "summary",
+            "status",
+            "priority",
+            "updated",
+            "issuelinks",
+            "labels",
+            "assignee",
+            "reporter",
+          ],
+        }),
+      });
+    return readJson("Jira", response);
+  },
+
+  async addJiraComment(issueKey, text) {
+    const response = await api
+      .asUser()
+      .requestJira(route`/rest/api/3/issue/${issueKey}/comment`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ body: toAdf(text) }),
+      });
+    return readJson("Jira", response);
+  },
+
+  async fetchJiraTransitions(issueKey) {
+    const response = await api
+      .asUser()
+      .requestJira(route`/rest/api/3/issue/${issueKey}/transitions`);
+    return readJson("Jira", response);
+  },
+
+  async transitionJiraIssue(issueKey, transitionId) {
+    const response = await api
+      .asUser()
+      .requestJira(route`/rest/api/3/issue/${issueKey}/transitions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ transition: { id: transitionId } }),
+      });
+    // Jira returns 204 with no body on success.
+    if (response.ok) return {};
+    return readJson("Jira", response);
+  },
+
+  async linkJiraIssues(inwardIssueKey, outwardIssueKey, linkType) {
+    const response = await api.asUser().requestJira(route`/rest/api/3/issueLink`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        type: { name: linkType },
+        inwardIssue: { key: inwardIssueKey },
+        outwardIssue: { key: outwardIssueKey },
+      }),
+    });
+    if (response.ok) return {};
+    return readJson("Jira", response);
+  },
 };
 
 /**
@@ -241,12 +354,25 @@ const NEEDS_BITBUCKET_AUTH = {
     "the linked Jira issues without Bitbucket access.",
 };
 
-function analysisOptions(payload: UnknownRecord, siteUrl?: string) {
+function extractCloudId(context: unknown): string | undefined {
+  const record = asRecord(context);
+  if (typeof record.cloudId === "string") return record.cloudId;
+  const extension = asRecord(record.extension);
+  if (typeof extension.cloudId === "string") return extension.cloudId;
+  return undefined;
+}
+
+function analysisOptions(
+  payload: UnknownRecord,
+  siteUrl?: string,
+  cloudId?: string,
+) {
   return {
     acceptanceCriteria: optionalString(payload.acceptanceCriteria),
     criticalPaths: parseCriticalPaths(payload.criticalPaths),
     staleDays: parseStaleDays(payload.staleDays),
     ...(siteUrl ? { siteUrl } : {}),
+    ...(cloudId ? { cloudId } : {}),
   };
 }
 
@@ -254,6 +380,7 @@ async function runPullRequestAnalysis(
   payload: UnknownRecord,
   siteUrl: string | undefined,
   interactive: boolean,
+  cloudId?: string,
 ) {
   const workspace = requireString(payload.workspace, "workspace");
   const repository = requireString(payload.repository, "repository");
@@ -265,7 +392,7 @@ async function runPullRequestAnalysis(
   const result = await analyzeLivePullRequest(
     { workspace, repository, pullRequestId },
     ports,
-    analysisOptions(payload, siteUrl),
+    analysisOptions(payload, siteUrl, cloudId),
   );
   return { status: "ok", summary: summariseResult(result), ...result };
 }
@@ -273,6 +400,7 @@ async function runPullRequestAnalysis(
 async function runSuppliedContextAnalysis(
   payload: UnknownRecord,
   siteUrl: string | undefined,
+  cloudId?: string,
 ) {
   const result = await analyzeSuppliedContext(
     {
@@ -283,7 +411,7 @@ async function runSuppliedContextAnalysis(
       url: optionalString(payload.url),
     },
     ports,
-    analysisOptions(payload, siteUrl),
+    analysisOptions(payload, siteUrl, cloudId),
   );
   return { status: "ok", summary: summariseResult(result), ...result };
 }
@@ -300,6 +428,7 @@ export async function analyzePullRequestAction(
     asRecord(payload),
     extractSiteUrl(payload, context),
     false,
+    extractCloudId(context),
   );
 }
 
@@ -310,6 +439,7 @@ export async function analyzeSuppliedContextAction(
   return runSuppliedContextAnalysis(
     asRecord(payload),
     extractSiteUrl(payload, context),
+    extractCloudId(context),
   );
 }
 
@@ -346,6 +476,7 @@ resolver.define("analyzePullRequest", async ({ payload, context }) => {
     asRecord(payload),
     extractSiteUrl(payload, context),
     true,
+    extractCloudId(context),
   );
 });
 
@@ -353,6 +484,7 @@ resolver.define("analyzeSuppliedContext", async ({ payload, context }) => {
   return runSuppliedContextAnalysis(
     asRecord(payload),
     extractSiteUrl(payload, context),
+    extractCloudId(context),
   );
 });
 
@@ -427,6 +559,95 @@ resolver.define("createFollowUp", async ({ payload, context }) => {
   } finally {
     followUpsInFlight.delete(inFlightKey);
   }
+});
+
+
+/**
+ * Resolution actions and the dashboard project summary.
+ *
+ * UI-only resolvers. The Rovo agent and MCP tools share only the two
+ * read-only analysis actions above, so no agent can write. Each write
+ * requires the literal userConfirmed flag set by an explicit confirm
+ * step in the dashboard, and runs as the user.
+ */
+resolver.define("getProjectIntelligence", async ({ payload, context }) => {
+  const record = asRecord(payload);
+  const siteUrl = extractSiteUrl(payload, context);
+  return fetchProjectIntelligence(
+    requireString(record.projectKey, "projectKey"),
+    ports,
+    {
+      staleDays: parseStaleDays(record.staleDays),
+      ...(siteUrl ? { siteUrl } : {}),
+    },
+  );
+});
+
+resolver.define("addFindingsComment", async ({ payload }) => {
+  const record = asRecord(payload);
+  if (record.userConfirmed !== true) {
+    throw new Error(
+      "This action requires explicit human confirmation in the UI.",
+    );
+  }
+  const findings = (Array.isArray(record.findings) ? record.findings : [])
+    .map((finding) => asRecord(finding))
+    .filter(
+      (finding) =>
+        typeof finding.summary === "string" &&
+        typeof finding.recommendation === "string",
+    )
+    .slice(0, 20) as unknown as RiskFinding[];
+  return addFindingsComment(
+    {
+      issueKey: requireString(record.issueKey, "issueKey"),
+      pullRequestTitle: requireString(
+        record.pullRequestTitle,
+        "pullRequestTitle",
+      ),
+      pullRequestUrl: optionalString(record.pullRequestUrl),
+      findings,
+      userConfirmed: true,
+    },
+    ports,
+  );
+});
+
+resolver.define("transitionLinkedIssue", async ({ payload }) => {
+  const record = asRecord(payload);
+  if (record.userConfirmed !== true) {
+    throw new Error(
+      "This action requires explicit human confirmation in the UI.",
+    );
+  }
+  return transitionIssueToInProgress(
+    {
+      issueKey: requireString(record.issueKey, "issueKey"),
+      userConfirmed: true,
+    },
+    ports,
+  );
+});
+
+resolver.define("linkFollowUp", async ({ payload }) => {
+  const record = asRecord(payload);
+  if (record.userConfirmed !== true) {
+    throw new Error(
+      "This action requires explicit human confirmation in the UI.",
+    );
+  }
+  return linkFollowUpToIssues(
+    {
+      followUpKey: requireString(record.followUpKey, "followUpKey"),
+      issueKeys: Array.isArray(record.issueKeys)
+        ? record.issueKeys.filter(
+            (key): key is string => typeof key === "string",
+          )
+        : [],
+      userConfirmed: true,
+    },
+    ports,
+  );
 });
 
 export const handler = resolver.getDefinitions() as (...args: unknown[]) => Promise<unknown>;

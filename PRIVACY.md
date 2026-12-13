@@ -2,23 +2,25 @@
 
 Last updated: 13 December 2026
 
-ContextGuard is an Atlassian Forge app for Jira. It checks a Bitbucket pull request against the Jira issues it mentions and reports delivery-risk findings to the person who ran the check.
+ContextGuard is an Atlassian Forge platform. It connects development activity in Bitbucket, project issues in Jira and organisational knowledge in Confluence to identify and explain delivery risk for the person who ran the check.
 
 ## What ContextGuard reads
 
 When you run a check, ContextGuard reads only what that check needs:
 
-- From Jira, acting as you: the issues mentioned in the pull request, including their key, summary, status, priority, description and last-updated date.
+- From Jira, acting as you: the issues mentioned in the pull request, including their key, summary, status, priority, description, last-updated date, assignee and reporter names, and issue links. For the dashboard project summary, the most recently updated issues in a project you name.
+- From Confluence, acting as you: search results for pages mentioning the linked issue keys or relevant terms, including page titles, spaces, links and short excerpts.
+- From Teamwork Graph, acting as you and only where an admin has granted the read scopes: related work items, linked pull requests, goals and page contributor names for the issues and pages in the check.
 - From Bitbucket, only if you connect it: the pull request you name, including its title, description, source branch, commit messages and the list of changed files. ContextGuard does not read file contents.
 - Anything you type or paste into ContextGuard yourself, such as a pull request title, branch name, changed file paths, acceptance criteria or critical paths.
 
 ## What ContextGuard writes
 
-ContextGuard creates a Jira follow-up issue only when you review the findings and confirm creation in the app. It makes no other changes in Jira or Bitbucket. Bitbucket access is read-only.
+ContextGuard writes to Jira only when you review the findings and confirm each action in the dashboard: creating a follow-up issue, commenting findings on a linked issue, moving a linked issue to an in-progress status, and linking a follow-up issue to the original. It makes no changes in Confluence or Bitbucket. Bitbucket and Confluence access is read-only, and Teamwork Graph access is read-only.
 
 ## What ContextGuard stores
 
-ContextGuard stores no personal data and keeps no database. Analysis runs in memory for the length of the request and the findings are shown to you. Nothing from your Jira issues or pull requests is saved by the app.
+ContextGuard stores no personal data and keeps no database. Analysis runs in memory for the length of the request and the findings are shown to you. Dashboard session counts live only in the open page. Nothing from your Jira issues, Confluence pages or pull requests is saved by the app.
 
 ## Bitbucket connection
 

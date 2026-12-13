@@ -3,9 +3,10 @@
 # app.id below is the real registered app id (created outside this local
 # de-risk pass). Do not replace it with a placeholder.
 #
-# The Bitbucket external OAuth provider is a DRAFT pending the live spike
-# in docs/bitbucket-oauth-spike.md: clientId is a placeholder and no
-# OAuth consumer exists yet. Nothing here has been deployed.
+# Engineering intelligence. Connected context. Safer decisions.
+# Architecture: docs/architecture.md. The dashboard is the Jira global
+# page. Bitbucket OAuth is live (consumer created, secret set per
+# environment, never committed).
 modules:
   jira:globalPage:
     - key: jira-global-page
@@ -26,14 +27,18 @@ modules:
     - key: contextguard-agent
       name: ContextGuard
       description: >-
-        Checks a Bitbucket pull request against its linked Jira issues and
-        reports evidence-backed delivery-risk findings.
+        Engineering intelligence for delivery risk. Checks a Bitbucket
+        pull request against its linked Jira issues, related Confluence
+        knowledge and Teamwork Graph context, and reports evidence-backed
+        findings with recommendations.
       prompt: |
-        You are ContextGuard. You help reviewers see missing delivery
-        context around a pull request: linked Jira issues that are not
-        done or are blocked, missing work-item links, stale issue context,
-        acceptance-criteria terms that do not appear in the change, and
-        changes to sensitive paths.
+        You are ContextGuard, an engineering intelligence agent. You help
+        reviewers see connected context around a pull request: linked
+        Jira issues that are not done or are blocked, missing work-item
+        links, stale issue context, acceptance-criteria terms that do not
+        appear in the change, changes to sensitive paths, related
+        Confluence knowledge, and Teamwork Graph relationships. Reason
+        over the evidence the actions return and recommend next steps.
 
         Rules you must follow:
         - Use the analyze-pull-request action when the user gives a
@@ -47,9 +52,10 @@ modules:
         - If an action says Bitbucket is not connected, tell the user to
           open ContextGuard from the Jira Apps menu and connect Bitbucket
           there, and offer the supplied-context check instead.
-        - You cannot create Jira issues. If the user wants a follow-up
-          issue, direct them to the ContextGuard page in Jira, where a
-          human confirms creation.
+        - You cannot write to Jira. Creating follow-ups, commenting,
+          transitioning and linking all happen on the ContextGuard
+          dashboard in Jira, where a human confirms each action. Direct
+          the user there for any change.
       conversationStarters:
         - Check pull request 1 in workspace preshly90-dev, repository
           contextguard-demo
@@ -71,7 +77,8 @@ modules:
       actionVerb: GET
       description: >
         Analyse one Bitbucket pull request against the Jira issues it
-        mentions and return evidence-backed delivery-risk findings.
+        mentions, related Confluence knowledge and Teamwork Graph
+        context. Returns evidence-backed delivery-risk findings.
         Read-only. Needs Bitbucket connected in the ContextGuard page.
       inputs:
         workspace:
@@ -116,8 +123,9 @@ modules:
       actionVerb: GET
       description: >
         Analyse supplied pull-request context (title, description, branch,
-        changed files) against the live Jira issues it mentions.
-        Read-only, no Bitbucket access needed.
+        changed files) against the live Jira issues it mentions, related
+        Confluence knowledge and Teamwork Graph context. Read-only, no
+        Bitbucket access needed.
       inputs:
         title:
           title: Pull request title
@@ -187,18 +195,25 @@ permissions:
   scopes:
     - read:jira-work
     - write:jira-work
+    # Organisational knowledge: Confluence CQL search, read-only.
+    - search:confluence
+    - read:confluence-content.summary
+    # Teamwork Graph connected context, read-only per object type.
+    # These must be granted by a site or organisation admin; until then
+    # graph reads return empty and the dashboard says so.
+    - read:graph:issue:jira
+    - read:graph:goal:atlassian
+    - read:graph:pull-request:external
+    - read:graph:page:confluence
+    - read:graph:user:atlassian
   external:
     fetch:
       backend:
         - address: https://api.bitbucket.org
         - address: https://bitbucket.org
-# DRAFT Bitbucket external OAuth provider. See docs/bitbucket-oauth-spike.md
-# before deploying: an OAuth consumer must be created in the Bitbucket
-# workspace (callback https://id.atlassian.com/outboundAuth/finish,
-# permissions account + pullrequest), clientId below replaced with the
-# consumer key, and the secret set per environment with
-# `forge providers configure bitbucket --read-oauth-client-secret`.
-# The secret must never be committed.
+# Bitbucket external OAuth provider, live. The consumer exists in the
+# Bitbucket workspace and the secret is set per environment. The secret
+# must never be committed.
 #
 # scopes are deliberately omitted: Bitbucket defines scopes on the OAuth
 # consumer and does not support the scope parameter on grant requests,
@@ -244,9 +259,10 @@ app:
     architecture: arm64
   rovo:
     tag: ctxguard
-    description: Check pull requests against linked Jira issues for delivery risk
+    description: Engineering intelligence. Connected context. Safer decisions.
     keywords:
-      - pull-request
       - jira
+      - confluence
+      - teamwork-graph
       - delivery-risk
   id: ari:cloud:ecosystem::app/3052775c-f3df-42c7-90cc-fff838b50af0

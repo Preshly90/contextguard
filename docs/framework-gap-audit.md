@@ -289,3 +289,42 @@ pickers, editable follow-up preview, audit log, pagination and 429
 handling, Tier 2/4 correlation, Confluence, Teamwork Graph, LICENSE
 and the five specified docs, architecture diagram, mobile and
 keyboard testing.
+
+## Addendum, 13 December 2026: positioning gaps closed in code
+
+The product now matches its positioning in code: engineering
+intelligence, connected context, safer decisions. Architecture is
+documented in docs/architecture.md using the confirmed structure:
+Atlassian ecosystem (Jira, Bitbucket, Confluence) feeding the
+ContextGuard intelligence engine (context retrieval, relationship
+mapping, risk analysis), then the risk engine, Rovo agent, MCP tools
+and Teamwork Graph capability blocks, then the ContextGuard dashboard
+on the Jira global page.
+
+Closed in this change, unit tested, not yet deployed or live-verified:
+
+- Organisational knowledge: Confluence CQL search during analysis for
+  pages mentioning linked issue keys or relevant terms, surfaced with
+  titles, links and spaces. Honest empty and unavailable states.
+  Scopes: search:confluence and read:confluence-content.summary.
+- Teamwork Graph: genuinely available in Forge Preview since
+  15 October 2026. Curated queries read work item hierarchy, linked
+  external pull requests, goals, page contributors and linked pages.
+  Five read-only graph scopes requested. Empty or failed graph reads
+  fall back to connected context assembled from retrieved records,
+  labelled honestly. See docs/teamwork-graph.md.
+- Help resolve: dashboard-confirmed comment of findings on a linked
+  issue, transition to an in-progress status where the workflow
+  allows, and linking the follow-up to the original issue. No agent
+  or MCP write actions.
+- Platform breadth: engineering intelligence summary on the dashboard
+  with session-only counts and a live project summary of open, done,
+  blocked and stale issues. Nothing stored.
+
+Deployment note: the new scopes make the next deployment a major
+version upgrade needing admin approval on each site, confirmed by
+Forge lint. Live verification of Confluence search, Teamwork Graph
+reads and the new Jira actions still needs that deployment plus admin
+scope grants. Statuses above this addendum that say MCP unverified,
+R-02 or R-05 undemonstrated, or no fresh-site install are stale: all
+three were proven live on 13 December 2026.

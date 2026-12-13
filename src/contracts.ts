@@ -99,6 +99,8 @@ export interface PullRequestContext {
 
 /** Normalised Jira issue data for an issue linked to the pull request. */
 export interface LinkedIssue {
+  /** Numeric Jira issue id, when fetched. Used to build graph ARIs. */
+  id?: string;
   key: string;
   summary: string;
   status: string;
@@ -113,6 +115,51 @@ export interface LinkedIssue {
    * derive acceptance criteria for R-04 when none are supplied.
    */
   description?: string;
+  /** Display names only, when Jira returns them. Never stored. */
+  assignee?: string;
+  reporter?: string;
+  /** Explicit Jira issue links, for the connected-context view. */
+  linkedIssues?: Array<{ key: string; relation: string; summary?: string }>;
+}
+
+/** A Confluence page or blog post related to the change. */
+export interface KnowledgePage {
+  id: string;
+  title: string;
+  type: string;
+  spaceName?: string;
+  spaceKey?: string;
+  url: string;
+  excerpt?: string;
+  lastModified?: string;
+  matchedTerms: string[];
+}
+
+/** One relationship in the connected-context view. */
+export interface ConnectedRelationship {
+  id: string;
+  fromType: string;
+  fromLabel: string;
+  fromUrl?: string;
+  relation: string;
+  toType: string;
+  toLabel: string;
+  toUrl?: string;
+  source: "teamwork-graph" | "jira" | "confluence" | "bitbucket";
+}
+
+/**
+ * Connected context around a change.
+ *
+ * `source` is "teamwork-graph" only when at least one relationship came
+ * from the Teamwork Graph API. Otherwise the relationships are assembled
+ * from Jira, Bitbucket and Confluence records and labelled as such.
+ */
+export interface ConnectedContext {
+  source: "teamwork-graph" | "connected-context";
+  status: "ok" | "partial" | "unavailable";
+  message: string;
+  relationships: ConnectedRelationship[];
 }
 
 export interface AnalysisConfig {

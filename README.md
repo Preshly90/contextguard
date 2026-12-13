@@ -1,9 +1,23 @@
 # ContextGuard
 
-ContextGuard is an Atlassian Forge app for Jira. It checks a Bitbucket
-pull request against the Jira issues it mentions and reports
-delivery-risk findings to a human reviewer. Findings flag missing
-context. They never claim a change is unsafe.
+Engineering intelligence. Connected context. Safer decisions.
+
+ContextGuard is an Atlassian Forge platform that connects development
+activity in Bitbucket, project issues in Jira and organisational
+knowledge in Confluence to identify, explain and help resolve
+engineering risks. Category: Apps for Software Teams, with Best
+Agents, Best Atlassian MCP and Teamwork Graph as targets.
+
+The Atlassian ecosystem feeds the ContextGuard intelligence engine:
+context retrieval, relationship mapping and risk analysis. Four
+capability blocks sit on the engine. The risk engine identifies and
+explains risks. The Rovo agent reasons over the evidence and
+recommends. The MCP tools expose the analysis as read-only tools.
+Teamwork Graph connects organisational context. The ContextGuard
+dashboard, the Jira global page, presents risk reports, evidence,
+recommendations and confirmed Jira actions. See docs/architecture.md.
+
+Findings flag missing context. They never claim a change is unsafe.
 
 Every finding carries the rule that matched, the evidence behind it with
 links, and a recommendation. The rules are deterministic TypeScript.
@@ -31,17 +45,37 @@ description when the caller does not supply them.
 
 ## Surfaces
 
-- Jira global page. Analyse a live Bitbucket pull request by workspace,
-  repository and number, or run a supplied-context check by pasting the
-  pull request title, description and branch.
+- ContextGuard dashboard, the Jira global page. Analyse a live
+  Bitbucket pull request by workspace, repository and number, or run a
+  supplied-context check by pasting the pull request title, description
+  and branch. Results show findings with evidence, related Confluence
+  knowledge, connected context, and confirmed Jira actions. An
+  engineering intelligence summary shows session counts and a live
+  project summary. Nothing is stored.
 - Jira issue panel. The same checks from inside an issue, with the
   issue key prefilled.
-- Rovo agent. Ask in chat and the agent runs the same analysis actions.
+- Rovo agent. Ask in chat and the agent runs the same analysis actions,
+  reasons over the evidence and recommends next steps.
 - MCP server. The same two read-only actions exposed as MCP tools.
 
-Follow-up issue creation is deliberately not an agent or MCP action. It
-runs only from the app interface, after a human reviews the findings
-and confirms. An agent cannot create issues by claiming confirmation.
+## Connected context and knowledge
+
+Each analysis searches Confluence for pages mentioning the linked
+issue keys or relevant terms and surfaces related knowledge beside the
+findings. Relationship mapping reads Teamwork Graph curated queries
+for related work items, linked pull requests, goals and page
+contributors, merged with relationships from the retrieved records.
+The dashboard labels the source honestly: Teamwork Graph only when
+graph relationships were actually read. See docs/teamwork-graph.md.
+
+## Help resolve
+
+Jira writes are deliberately not agent or MCP actions. From the
+dashboard, after a human reviews the findings and confirms each step,
+ContextGuard can create a follow-up issue, comment the findings on a
+linked issue, move a linked issue to an in-progress status, and link
+the follow-up to the original issue. An agent cannot write by
+claiming confirmation.
 
 ## Bitbucket access
 
@@ -56,7 +90,7 @@ personal data and keeps no database.
 
 ## Sample data
 
-The demo site runs project CG with issues CG-1 to CG-4 and four sample
+The demo site runs project CG with issues CG-1 to CG-7 and six sample
 pull requests in the contextguard-demo Bitbucket repository. Each pull
 request is designed against the rules: one clean and well linked, one
 with no work item, one touching session and auth code, one whose change
@@ -106,10 +140,17 @@ never committed to this repository.
 - In Rovo chat, the direct Bitbucket read depends on the connection
   being available to the agent action. When it is not, the agent says
   so and offers the supplied-context check, which works.
-- The MCP module is declared in the manifest and shares the tested
-  action backend, but the Atlassian Developer Console shows no MCP
-  server details for the app, so the MCP surface is not yet verified
-  end to end.
+- The MCP tools are verified in Atlassian Studio Connected apps and
+  were invoked from a published test agent. External third-party MCP
+  client use has not been run.
+- The Confluence knowledge search, Teamwork Graph relationship reads,
+  confirmed resolution actions and engineering intelligence summary are
+  deployed (development 4.0.0, production 3.0.0, scopes approved on
+  the demo site) and unit tested, 78 of 78. Live verification of
+  these new surfaces on the demo site is the next step. Teamwork
+  Graph data is claimed only when graph relationships actually
+  return; otherwise the dashboard labels the fallback as connected
+  context.
 - R-04 is a term-matching suggestion. It prompts a reviewer to check
   coverage. It is not proof that acceptance criteria are unmet.
 - R-02 and R-05 depend on Jira issue state, so they only fire when a
