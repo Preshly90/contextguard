@@ -74,12 +74,30 @@ function Findings({ result }) {
               <Lozenge appearance={SEVERITY_APPEARANCE[finding.severity]}>
                 {finding.severity}
               </Lozenge>
-              {finding.confidence ? (
-                <Text>confidence {finding.confidence}</Text>
+              {finding.confidenceTier ? (
+                <Lozenge
+                  appearance={
+                    finding.confidenceTier === 'confirmed'
+                      ? 'success'
+                      : finding.confidenceTier === 'strong'
+                        ? 'inprogress'
+                        : 'default'
+                  }
+                >
+                  {finding.confidenceTier} confidence
+                </Lozenge>
               ) : null}
               <Text>{finding.summary}</Text>
             </Inline>
             <Text>{finding.reason}</Text>
+            {finding.confidenceBasis ? (
+              <Text>
+                Confidence basis ({finding.confidenceTier}):{' '}
+                {finding.confidenceBasis.join('; ')}. Severity is how
+                much this matters; confidence is how well the evidence
+                supports it.
+              </Text>
+            ) : null}
             <Text>Recommendation: {finding.recommendation}</Text>
             {finding.evidence.map((evidence) =>
               evidence.url ? (
@@ -100,6 +118,110 @@ function Findings({ result }) {
   );
 }
 
+
+
+/**
+ * Engineering investigation and decision-support report. Same
+ * sections as the agent and MCP output. Empty sections say so.
+ * Decisions confirmed in this dashboard session are listed from
+ * local state; the analysis itself records none.
+ */
+function InvestigationReport({ result, decisions }) {
+  if (!result || result.status !== 'ok' || !result.report) return null;
+  const report = result.report;
+  return (
+    <Stack space="space.150">
+      <Heading size="small">Investigation report</Heading>
+      <Stack space="space.050">
+        <Text>
+          Pull request summary: {report.pullRequestSummary.title} (
+          {report.pullRequestSummary.state}
+          {report.pullRequestSummary.sourceBranch
+            ? `, branch ${report.pullRequestSummary.sourceBranch}`
+            : ''}
+          ), analysed at {report.pullRequestSummary.analysedAt}.
+        </Text>
+      </Stack>
+      <Stack space="space.050">
+        <Heading size="small">Linked Jira issues and current states</Heading>
+        {report.linkedIssues.length === 0 ? (
+          <Text>{report.linkedIssuesMessage}</Text>
+        ) : (
+          report.linkedIssues.map((issue) => (
+            <Text key={issue.key}>
+              {issue.key}: {issue.summary} Status: {issue.status}
+              {issue.blocked ? ' (blocked)' : ''}. Priority:{' '}
+              {issue.priority}. Last updated {issue.updatedAt}.
+            </Text>
+          ))
+        )}
+      </Stack>
+      <Stack space="space.050">
+        <Heading size="small">Evidence timeline</Heading>
+        {report.evidenceTimeline.length === 0 ? (
+          <Text>{report.evidenceTimelineMessage}</Text>
+        ) : (
+          report.evidenceTimeline.map((event, index) => (
+            <Text key={`${event.at}-${index}`}>
+              {event.at} [{event.source}] {event.label}
+            </Text>
+          ))
+        )}
+      </Stack>
+      <Stack space="space.050">
+        <Heading size="small">What changed since the last analysis</Heading>
+        <Text>{report.changes.message}</Text>
+        {report.changes.changes.map((change) => (
+          <Text key={`${change.type}-${change.subject}`}>
+            {change.message}
+          </Text>
+        ))}
+      </Stack>
+      <Stack space="space.050">
+        <Heading size="small">Files and sensitive paths affected</Heading>
+        <Text>{report.filesAndSensitivePaths.message}</Text>
+        {report.filesAndSensitivePaths.sensitivePaths.map((entry) => (
+          <Text key={entry.criticalPath}>
+            {entry.criticalPath}: {entry.files.join(', ')}
+          </Text>
+        ))}
+        {report.filesAndSensitivePaths.changedFiles.length > 0 ? (
+          <Text>
+            Changed files:{' '}
+            {report.filesAndSensitivePaths.changedFiles.join(', ')}
+          </Text>
+        ) : null}
+      </Stack>
+      <Stack space="space.050">
+        <Heading size="small">Recommended next actions</Heading>
+        {report.recommendedNextActions.map((action) => (
+          <Text key={action}>{action}</Text>
+        ))}
+      </Stack>
+      <Stack space="space.050">
+        <Heading size="small">
+          Reviewer decisions and resolution status
+        </Heading>
+        {decisions && decisions.length > 0 ? (
+          decisions.map((decision) => (
+            <Text key={decision}>Confirmed: {decision}</Text>
+          ))
+        ) : (
+          <Text>
+            No reviewer decisions confirmed in this session yet.
+          </Text>
+        )}
+        {report.reviewerDecisions.unresolved.length === 0 ? (
+          <Text>Nothing remains unresolved in this analysis.</Text>
+        ) : (
+          report.reviewerDecisions.unresolved.map((item) => (
+            <Text key={item}>Unresolved: {item}</Text>
+          ))
+        )}
+      </Stack>
+    </Stack>
+  );
+}
 
 /**
  * Organisational knowledge: related Confluence pages found during
@@ -167,7 +289,7 @@ function ConnectedContext({ result }) {
  * anything without the literal confirmation flag. No agent or MCP
  * tool can perform these writes.
  */
-function ResolutionActions({ result }) {
+function ResolutionActions({ result, onDecision }) {
   const [confirming, setConfirming] = useState(null);
   const [busyKey, setBusyKey] = useState(null);
   const [done, setDone] = useState({});
@@ -200,6 +322,9 @@ function ResolutionActions({ result }) {
           ...prev,
           [key]: `Findings comment added to ${issue.key}.`,
         }));
+        if (onDecision) {
+          onDecision(`Findings comment posted on ${issue.key}.`);
+        }
       } else {
         const response = await invoke('transitionLinkedIssue', {
           issueKey: issue.key,
@@ -212,6 +337,11 @@ function ResolutionActions({ result }) {
             `${response.transition.toStatus} ` +
             `(${response.transition.name}).`,
         }));
+        if (onDecision) {
+          onDecision(
+            `${issue.key} status moved to ${response.transition.toStatus}.`,
+          );
+        }
       }
       setConfirming(null);
     } catch (err) {
@@ -346,7 +476,7 @@ function IntelligenceSummary({ sessionResults, defaultProjectKey, staleDays }) {
     <Stack space="space.100">
       <Heading size="small">Engineering intelligence summary</Heading>
       <Text>
-        This session only, nothing stored: {sessionResults.length}{' '}
+        This session only: {sessionResults.length}{' '}
         change(s) checked, {findings} finding(s)
         {Object.keys(bySeverity).length > 0
           ? ` (${Object.entries(bySeverity)
@@ -401,7 +531,7 @@ function IntelligenceSummary({ sessionResults, defaultProjectKey, staleDays }) {
 }
 
 
-function FollowUp({ result, defaultProjectKey }) {
+function FollowUp({ result, defaultProjectKey, onDecision }) {
   const [projectKey, setProjectKey] = useState(defaultProjectKey || '');
   const [confirming, setConfirming] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -427,6 +557,12 @@ function FollowUp({ result, defaultProjectKey }) {
           userConfirmed: true,
         });
         setLinked(response.linkedIssueKeys);
+        if (onDecision) {
+          onDecision(
+            `Follow-up ${created.key} linked to ` +
+              `${response.linkedIssueKeys.join(', ')}.`,
+          );
+        }
         setLinkConfirming(false);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Linking failed.');
@@ -507,6 +643,9 @@ function FollowUp({ result, defaultProjectKey }) {
         key: response.createdIssueKey || '(key not returned)',
         url: response.createdIssueUrl || null,
       });
+      if (onDecision && response.createdIssueKey) {
+        onDecision(`Follow-up issue ${response.createdIssueKey} created.`);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Creation failed.');
     } finally {
@@ -563,6 +702,7 @@ export function ContextGuardApp({ mode }) {
   const [staleDays, setStaleDays] = useState('14');
   const [result, setResult] = useState(null);
   const [sessionResults, setSessionResults] = useState([]);
+  const [decisions, setDecisions] = useState([]);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -592,7 +732,7 @@ export function ContextGuardApp({ mode }) {
       const response = await invoke(name, payload);
       setResult(response);
       if (response && response.status === 'ok') {
-        // Session-only dashboard counts. Analyses are never stored.
+        // Session-only dashboard counts. Snapshots are stored server-side.
         setSessionResults((prev) => [...prev, response]);
       }
     } catch (err) {
@@ -717,10 +857,22 @@ export function ContextGuardApp({ mode }) {
         </SectionMessage>
       ) : null}
       <Findings result={result} />
+      <InvestigationReport result={result} decisions={decisions} />
       <Knowledge result={result} />
       <ConnectedContext result={result} />
-      <ResolutionActions result={result} />
-      <FollowUp result={result} defaultProjectKey={projectKey} />
+      <ResolutionActions
+        result={result}
+        onDecision={(decision) =>
+          setDecisions((prev) => [...prev, decision])
+        }
+      />
+      <FollowUp
+        result={result}
+        defaultProjectKey={projectKey}
+        onDecision={(decision) =>
+          setDecisions((prev) => [...prev, decision])
+        }
+      />
       {mode === 'global' ? (
         <IntelligenceSummary
           sessionResults={sessionResults}

@@ -313,6 +313,8 @@ describe("buildFollowUpRequest", () => {
           category: "unresolved-work",
           severity: "high",
           confidence: "high",
+        confidenceTier: "confirmed",
+        confidenceBasis: ["direct Jira relationship"],
           summary: "Linked issue ABC-123 is not done.",
           reason: "Rule R-01 matched.",
           evidence: [],

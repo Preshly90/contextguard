@@ -51,12 +51,44 @@ description when the caller does not supply them.
   and branch. Results show findings with evidence, related Confluence
   knowledge, connected context, and confirmed Jira actions. An
   engineering intelligence summary shows session counts and a live
-  project summary. Nothing is stored.
+  project summary.
 - Jira issue panel. The same checks from inside an issue, with the
   issue key prefilled.
 - Rovo agent. Ask in chat and the agent runs the same analysis actions,
-  reasons over the evidence and recommends next steps.
-- MCP server. The same two read-only actions exposed as MCP tools.
+  reasons over the evidence and recommends next steps. It answers
+  from the returned investigation report: what is blocking the pull
+  request, which linked issues remain unresolved, what evidence
+  supports a finding, what changed since the last analysis, and what
+  to investigate next.
+- MCP server. The same two read-only actions exposed as MCP tools,
+  demonstrable independently of the agent. See
+  docs/mcp-independent-test.md.
+
+## Investigation report, change detection and confidence
+
+Every analysis returns an engineering investigation report with the
+same sections on the dashboard and in agent and MCP output: pull
+request summary, linked Jira issues and current states, evidence
+timeline from record timestamps only, files and sensitive paths
+affected, risk findings with explanations, recommended next actions,
+and reviewer decisions and resolution status. Empty sections say so
+plainly.
+
+Change detection is the differentiator. Each analysis stores a
+minimal snapshot per pull request in Forge storage and the next
+analysis diffs against it: an issue reopened, a dependency became
+blocked, a critical file was added to the change, the linked issue
+was replaced or removed, and the reverse of each. The first analysis
+states plainly that there is no previous snapshot. Snapshots hold no
+personal data; see PRIVACY.md.
+
+The Context Confidence Engine gives each finding a transparent
+confidence tier, separate from severity. Confirmed means a direct
+Jira relationship or explicit state. Strong means multiple
+independent signals. Suggestion means keyword matching or an
+inferred relationship. The signals behind the tier are shown beside
+each finding, so a high-severity finding can honestly carry
+suggestion confidence.
 
 ## Connected context and knowledge
 
@@ -85,8 +117,9 @@ commit messages and the list of changed files. It does not read file
 contents. The supplied-context check needs no Bitbucket connection and
 checks pasted context against live Jira.
 
-See PRIVACY.md for what the app reads, writes and stores. It stores no
-personal data and keeps no database.
+See PRIVACY.md for what the app reads, writes and stores. It stores
+no personal data. The only stored data is the minimal per-pull-request
+analysis snapshot used for change detection.
 
 ## Sample data
 
@@ -143,14 +176,20 @@ never committed to this repository.
 - The MCP tools are verified in Atlassian Studio Connected apps and
   were invoked from a published test agent. External third-party MCP
   client use has not been run.
-- The Confluence knowledge search, Teamwork Graph relationship reads,
-  confirmed resolution actions and engineering intelligence summary are
-  deployed (development 4.0.0, production 3.0.0, scopes approved on
-  the demo site) and unit tested, 78 of 78. Live verification of
-  these new surfaces on the demo site is the next step. Teamwork
-  Graph data is claimed only when graph relationships actually
-  return; otherwise the dashboard labels the fallback as connected
-  context.
+- Confluence knowledge search, the engineering intelligence summary
+  and the confirmed comment action are verified live on the demo
+  site. The first Teamwork Graph read failed schema validation:
+  JiraWorkItem has no title field. The queries are corrected against
+  the object type reference (key, summary, webUrl; goal name, not
+  title), split one traversal per request, and covered by a schema
+  fixture test. Graph data is claimed only when relationships
+  actually return; otherwise the dashboard labels the fallback as
+  connected context.
+- Change detection, the investigation report and the Context
+  Confidence Engine are unit tested, 100 of 100, and await deployment
+  and live verification. Snapshot storage needs the storage:app
+  scope, so deployment is a major version and site admins approve
+  the upgrade.
 - R-04 is a term-matching suggestion. It prompts a reviewer to check
   coverage. It is not proof that acceptance criteria are unmet.
 - R-02 and R-05 depend on Jira issue state, so they only fire when a

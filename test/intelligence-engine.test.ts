@@ -43,6 +43,8 @@ const finding: RiskFinding = {
   ruleVersion: "1.0.0",
   severity: "medium",
   confidence: "high",
+    confidenceTier: "confirmed",
+    confidenceBasis: ["direct Jira relationship"],
   summary: "CG-3 is not done.",
   reason: "Linked issue is still in progress.",
   recommendation: "Confirm the issue is ready to merge.",

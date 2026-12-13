@@ -13,6 +13,20 @@ export type Severity = "high" | "medium" | "low" | "info";
 
 export type Confidence = "high" | "medium" | "low";
 
+/**
+ * Context Confidence Engine tier, separate from severity.
+ *
+ * Severity says how much a finding matters. The tier says how well the
+ * evidence supports it, so a high-severity finding can honestly carry
+ * Suggestion confidence.
+ *
+ * - confirmed: direct Jira relationship or explicit state, read from
+ *   the source record itself.
+ * - strong: multiple independent signals point the same way.
+ * - suggestion: keyword matching or an inferred relationship.
+ */
+export type ConfidenceTier = "confirmed" | "strong" | "suggestion";
+
 export type FindingCategory =
   | "unresolved-work"
   | "blocked-work"
@@ -53,6 +67,14 @@ export interface RiskFinding {
   category: FindingCategory;
   severity: Severity;
   confidence: Confidence;
+  /** Evidence-quality tier from the Context Confidence Engine. */
+  confidenceTier: ConfidenceTier;
+  /**
+   * Signals that produced the tier, in plain language, for example
+   * "issue key in pull request title" and "Jira status category is
+   * in-progress". Shown beside the finding so the level is checkable.
+   */
+  confidenceBasis: string[];
   /** Plain-language one-liner. */
   summary: string;
   /** Why the rule matched, naming the rule and the matched condition. */
@@ -95,6 +117,10 @@ export interface PullRequestContext {
   commits: PullRequestCommit[];
   /** Paths changed by the pull request, if the host fetched them. */
   changedFiles?: string[];
+  /** ISO 8601 creation time, when the host fetched it. */
+  createdAt?: string;
+  /** ISO 8601 last-update time, when the host fetched it. */
+  updatedAt?: string;
 }
 
 /** Normalised Jira issue data for an issue linked to the pull request. */
@@ -107,6 +133,12 @@ export interface LinkedIssue {
   statusCategory: IssueStatusCategory;
   priority: string;
   blocked: boolean;
+  /**
+   * Which explicit signals marked the issue blocked, for example
+   * "status name is Blocked", "blocked label present", or
+   * "inward is blocked by link". Empty or absent when not blocked.
+   */
+  blockedSignals?: string[];
   url: string;
   /** ISO 8601 timestamp of the issue's last update. */
   updatedAt: string;

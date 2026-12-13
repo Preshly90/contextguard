@@ -79,7 +79,15 @@ The Jira issue panel shares the dashboard components inside an issue.
 - Confluence knowledge shows an honest empty or unavailable message
   when nothing is found or search cannot run.
 - The dashboard summary uses live Jira data and counts from the
-  current session only. Analyses are not stored. There is no
-  database and no personal data storage.
+  current session only. The only stored data is one minimal analysis
+  snapshot per pull request in Forge storage, for change detection:
+  pull request identity, linked issue keys with status and blocked
+  state, matched critical file paths, finding rule ids and
+  severities, timestamp. No personal data, no file contents, no
+  tokens. Each analysis overwrites the previous snapshot.
+- Every analysis is an investigation report with fixed sections,
+  and every finding carries a Context Confidence Engine tier
+  (confirmed, strong, suggestion) with its basis signals, separate
+  from severity.
 - Writes are human-confirmed in the dashboard only. The Rovo agent
   and MCP tools are read-only by construction.

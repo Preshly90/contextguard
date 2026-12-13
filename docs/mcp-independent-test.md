@@ -1,0 +1,86 @@
+# ContextGuard MCP, independent test path
+
+The MCP tools must be demonstrable without the Rovo agent. A manifest
+declaration alone is not evidence. There are three layers of proof,
+from weakest to strongest. Run all three after deployment.
+
+Tools under test, declared in `rovo:mcp` in manifest.yml:
+
+- `analyze-pull-request`: workspace, repository, pull request number.
+  Returns the investigation report, reviewer brief and change summary.
+- `analyze-supplied-context`: title, optional description, branch and
+  changed files. Same return shape, no Bitbucket access needed.
+
+Both are read-only. Neither can write to Jira.
+
+## Layer 1: tool contracts, local, no deployment needed
+
+```sh
+npm test
+```
+
+`test/change-detection.test.ts` exercises both tool contracts through
+the service layer with stub ports and asserts the structured output:
+investigation report sections, reviewer brief, change summary,
+confidence tier and basis on every finding. This proves the tools'
+behaviour, not their exposure.
+
+## Layer 2: endpoint probe, no credentials
+
+```sh
+node scripts/mcp-probe.mjs
+```
+
+Checks that Atlassian has registered the MCP server for this app:
+OAuth protected-resource metadata answers, and an unauthenticated MCP
+`initialize` is refused with 401 and a `WWW-Authenticate` challenge.
+Endpoint: `https://mcp.atlassian.com/forge/3052775c-f3df-42c7-90cc-fff838b50af0`.
+This proves the server is deployed and discoverable. It does not
+prove authenticated invocation.
+
+## Layer 3: authenticated invocation, independent of the agent
+
+Route A, Rovo Studio custom agent. This uses the MCP tools through
+Connected apps, not the built-in ContextGuard agent:
+
+1. In Jira, select Ask Rovo, open the agent selector, choose Create
+   agent, then skip to manual step.
+2. Tools, Add tools, Connected apps. Select ContextGuard. Both tools
+   must be listed: Analyse pull request and Analyse supplied context.
+   Tick both, Add, name the agent, Publish, select it.
+3. Ask: "Check this change against Jira. Title: CG-3 Migrate session
+   storage to Redis. Branch: feature/CG-3-session-redis."
+4. Success: the reply carries the investigation report with the R-01
+   finding for CG-3, its confidence tier and basis, and the change
+   summary. Ask again and the change summary must compare against the
+   stored snapshot instead of saying first analysis.
+5. Ask: "What is blocking pull request 3 in workspace preshly90-dev,
+   repository contextguard-demo?" Success: blockers answered from the
+   report, or the honest Bitbucket-not-connected answer.
+
+Route B, external MCP client. Strongest proof, needs an admin toggle:
+
+1. admin.atlassian.com, Apps, Sites, the demo site, Connected apps,
+   ContextGuard. Turn on both tools for external exposure. External
+   exposure is disabled by default.
+2. Add the remote server to an MCP client, for example Claude Code:
+   `claude mcp add --transport http contextguard https://mcp.atlassian.com/forge/3052775c-f3df-42c7-90cc-fff838b50af0`
+   then authenticate and approve the OAuth consent, selecting the
+   demo site.
+3. List tools. Success: `analyze-pull-request` and
+   `analyze-supplied-context` with descriptions and input schemas.
+4. Invoke `analyze-supplied-context` with the CG-3 title and branch
+   above. Success: investigation report naming CG-3 and rule R-01.
+5. Invoke `analyze-pull-request` for preshly90-dev/contextguard-demo
+   pull request 3. A Bitbucket-not-connected answer still proves MCP
+   invocation; a full report proves the Bitbucket path too.
+
+## What still needs live verification after deployment
+
+- Layer 2 probe against the newly deployed version.
+- Route A listing and invocation of both tools, including the second
+  run showing change detection against the stored snapshot.
+- Route B external client listing and invocation. Not run yet; do not
+  claim third-party MCP client use until it is.
+- Whether Bitbucket consent carries into MCP invocation for
+  `analyze-pull-request`, or returns the honest not-connected answer.

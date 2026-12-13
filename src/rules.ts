@@ -42,6 +42,15 @@ function issueEvidence(
   };
 }
 
+/** Where an issue key was found, as confidence basis signals. */
+function correlationBasis(input: RuleInput, key: string): string[] {
+  const entry = input.correlation.find((item) => item.key === key);
+  if (!entry) return [`${key} supplied as a linked issue`];
+  return [...new Set(entry.matches.map((match) => match.source))].map(
+    (source) => `issue key ${key} found in pull request ${source}`,
+  );
+}
+
 function pullRequestEvidence(
   context: PullRequestContext,
   observedAt: string,
@@ -70,6 +79,12 @@ export function linkedUnresolvedIssueRule(input: RuleInput): RiskFinding[] {
         category: "unresolved-work",
         severity: escalated ? "high" : "medium",
         confidence: "high",
+        confidenceTier: "confirmed",
+        confidenceBasis: [
+          ...correlationBasis(input, issue.key),
+          `Jira status for ${issue.key} is "${issue.status}" ` +
+            `(category ${issue.statusCategory}), read directly from Jira`,
+        ],
         summary: `Linked issue ${issue.key} is not done (status: ${issue.status}).`,
         reason:
           `Rule R-01 matched: ${issue.key} is linked to this pull request ` +
@@ -100,6 +115,15 @@ export function blockedLinkedIssueRule(input: RuleInput): RiskFinding[] {
         category: "blocked-work",
         severity: "high",
         confidence: "high",
+        confidenceTier: "confirmed",
+        confidenceBasis: [
+          ...correlationBasis(input, issue.key),
+          ...(issue.blockedSignals && issue.blockedSignals.length > 0
+            ? issue.blockedSignals.map(
+                (signal) => `explicit blocked state in Jira: ${signal}`,
+              )
+            : [`${issue.key} is flagged blocked in Jira`]),
+        ],
         summary: `Linked issue ${issue.key} is blocked.`,
         reason:
           `Rule R-02 matched: ${issue.key} is linked to this pull request ` +
@@ -133,6 +157,12 @@ export function missingWorkItemRule(input: RuleInput): RiskFinding[] {
       category: "traceability",
       severity: "info",
       confidence: "low",
+      confidenceTier: "suggestion",
+      confidenceBasis: [
+        "inferred from absence: no issue key matched in title, " +
+          "description, branch or commit messages",
+        "a work item may be linked somewhere ContextGuard cannot see",
+      ],
       summary: "No Jira issue key was found in this pull request.",
       reason:
         "Rule R-03 matched: no issue key (for example ABC-123) appears in " +
@@ -212,6 +242,12 @@ export function requirementMismatchSuggestionRule(
       category: "review-suggestion",
       severity: "info",
       confidence: "low",
+      confidenceTier: "suggestion",
+      confidenceBasis: [
+        "keyword matching only: significant acceptance-criteria terms " +
+          "were compared with pull request and issue text",
+        "no term matched, which suggests a scope check, not a proven gap",
+      ],
       summary:
         "Review suggestion: acceptance criteria terms were not found in " +
         "the pull request or linked issues.",
@@ -257,6 +293,13 @@ export function staleContextRule(input: RuleInput): RiskFinding[] {
       category: "staleness",
       severity: "info",
       confidence: "medium",
+      confidenceTier: "strong",
+      confidenceBasis: [
+        ...correlationBasis(input, issue.key),
+        `Jira last-updated timestamp for ${issue.key} is ${issue.updatedAt}`,
+        `issue is unresolved and older than the configured ` +
+          `${config.staleDays} day stale window`,
+      ],
       summary: `Linked issue ${issue.key} has not been updated in ${ageDays} days.`,
       reason:
         `Rule R-05 matched: ${issue.key} was last updated at ` +
@@ -347,6 +390,14 @@ export function sensitiveComponentRule(input: RuleInput): RiskFinding[] {
       category: "sensitive-component",
       severity: "medium",
       confidence: "high",
+      confidenceTier: "strong",
+      confidenceBasis: [
+        `${matchedFiles.length} changed file(s) read from the pull ` +
+          "request diffstat",
+        `file paths match the configured critical path "${criticalPath}"`,
+        "sensitivity comes from configuration, so this is strong " +
+          "evidence for closer review, not a confirmed defect",
+      ],
       summary:
         `This pull request changes files in a sensitive area ` +
         `(${criticalPath}).`,

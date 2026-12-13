@@ -23,6 +23,7 @@
  */
 
 import api, { route } from "@forge/api";
+import { kvs } from "@forge/kvs";
 import ResolverImport from "@forge/resolver";
 
 // @forge/resolver ships CommonJS with an __esModule default export, which
@@ -301,6 +302,14 @@ const ports: AnalysisPorts = {
     // Jira returns 204 with no body on success.
     if (response.ok) return {};
     return readJson("Jira", response);
+  },
+
+  async getSnapshot(key) {
+    return kvs.get(key);
+  },
+
+  async setSnapshot(key, snapshot) {
+    await kvs.set(key, snapshot);
   },
 
   async linkJiraIssues(inwardIssueKey, outwardIssueKey, linkType) {

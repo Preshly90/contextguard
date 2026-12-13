@@ -20,7 +20,9 @@ ContextGuard writes to Jira only when you review the findings and confirm each a
 
 ## What ContextGuard stores
 
-ContextGuard stores no personal data and keeps no database. Analysis runs in memory for the length of the request and the findings are shown to you. Dashboard session counts live only in the open page. Nothing from your Jira issues, Confluence pages or pull requests is saved by the app.
+ContextGuard stores no personal data. For change detection, each analysis stores one small snapshot per pull request in Atlassian Forge storage, inside your site's app installation. A snapshot contains only the Bitbucket workspace, repository and pull request number, the linked Jira issue keys with their status and blocked state, the changed file paths that matched a critical path, the finding rule ids and severities, and the analysis timestamp. It contains no names, no issue summaries or descriptions, no file contents and no tokens.
+
+The next analysis of the same pull request compares against the snapshot and reports what changed, for example an issue reopened or a dependency becoming blocked. Each analysis overwrites the previous snapshot, so only the latest snapshot per pull request is kept. Snapshots stay until the next analysis overwrites them or the app is uninstalled. Dashboard session counts live only in the open page.
 
 ## Bitbucket connection
 

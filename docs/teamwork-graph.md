@@ -78,3 +78,31 @@ success, empty and GraphQL-error shapes. Not yet verified live: that
 needs the major-version deployment, admin scope grant, and a check on
 the demo site. Until then, live behaviour is unproven and the
 fallback labelling is what users will see if scopes are missing.
+
+## Live schema correction, 13 December 2026
+
+The first live read on the demo site failed validation: field
+`title` in type `JiraWorkItem` is undefined, at
+jiraWorkItemHierarchy/edges/node/title. The fallback labelling worked
+honestly and no graph data was claimed.
+
+Field audit against the object type reference:
+
+- JiraWorkItem: no `title`. Use `key`, `summary`, `webUrl`,
+  `status { name }`. The curated-queries examples still show `title`;
+  the live schema and the object type page win.
+- AtlassianGoal: no `title`. Use `name`, `key`, `url`.
+- ExternalPullRequest: `title`, `displayId`, `url` exist.
+- ConfluencePage: `title`, `webUrl` exist.
+- AtlassianUser: `name` selected, with displayName and id fallbacks
+  in code.
+
+Queries are now one traversal per request (hierarchy, linked pull
+requests, goals, contributors, linked pages) so one schema surprise
+cannot fail the rest. A fixture test in
+test/change-detection.test.ts pins the corrected field selections and
+the response shape. Sources:
+https://developer.atlassian.com/platform/teamwork-graph/api-reference/object-types/JiraWorkItem/
+https://developer.atlassian.com/platform/teamwork-graph/api-reference/object-types/AtlassianGoal/
+https://developer.atlassian.com/platform/teamwork-graph/api-reference/object-types/ExternalPullRequest/
+https://developer.atlassian.com/platform/teamwork-graph/api-reference/object-types/ConfluencePage/

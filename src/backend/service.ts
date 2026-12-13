@@ -29,7 +29,19 @@ import type {
   RiskFinding,
 } from "../contracts";
 import { extractIssueKeys, type CorrelatedIssueKey } from "../correlation";
-import { analyze } from "../rules";
+import { analyze, matchesCriticalPath } from "../rules";
+import {
+  buildSnapshot,
+  comparedChangeSummary,
+  firstAnalysisSummary,
+  hashDiscriminator,
+  parseSnapshot,
+  snapshotStorageKey,
+  unavailableChangeSummary,
+  type AnalysisSnapshot,
+  type ChangeSummary,
+  type SnapshotIdentity,
+} from "../snapshot";
 
 /** Raw JSON as returned by a REST endpoint. Shape is validated loosely. */
 export type RawJson = Record<string, unknown>;
@@ -89,6 +101,14 @@ export interface AnalysisPorts {
     outwardIssueKey: string,
     linkType: string,
   ): Promise<RawJson>;
+  /**
+   * Read the stored analysis snapshot for one pull request, if any.
+   * Backed by Forge storage. Optional: hosts without storage get an
+   * honest unavailable change summary instead of a fabricated diff.
+   */
+  getSnapshot?(key: string): Promise<unknown>;
+  /** Store the latest analysis snapshot, overwriting the previous. */
+  setSnapshot?(key: string, snapshot: AnalysisSnapshot): Promise<void>;
 }
 
 /** Error carrying an HTTP status from an upstream Atlassian API. */
@@ -132,20 +152,30 @@ export function normaliseStatusCategory(key: unknown): IssueStatusCategory {
  * This is a heuristic over data the host fetched; it is not a claim about
  * the blocker itself.
  */
-export function isBlockedIssue(fields: RawJson): boolean {
+/** Explicit blocked signals on a Jira issue, named for the basis. */
+export function blockedSignals(fields: RawJson): string[] {
+  const signals: string[] = [];
   const statusName = asString(asRecord(fields.status).name);
-  if (/blocked/i.test(statusName)) return true;
-
+  if (/blocked/i.test(statusName)) {
+    signals.push(`status name is "${statusName}"`);
+  }
   const labels = asArray(fields.labels).map((label) => asString(label));
-  if (labels.some((label) => label.toLowerCase() === "blocked")) return true;
-
-  return asArray(fields.issuelinks).some((link) => {
+  if (labels.some((label) => label.toLowerCase() === "blocked")) {
+    signals.push("blocked label present");
+  }
+  const blockedBy = asArray(fields.issuelinks).some((link) => {
     const record = asRecord(link);
     const inwardLabel = asString(asRecord(record.type).inward);
     return (
       record.inwardIssue !== undefined && /blocked by/i.test(inwardLabel)
     );
   });
+  if (blockedBy) signals.push("inward is blocked by link present");
+  return signals;
+}
+
+export function isBlockedIssue(fields: RawJson): boolean {
+  return blockedSignals(fields).length > 0;
 }
 
 /**
@@ -267,6 +297,9 @@ export function normaliseJiraIssue(
     ),
     priority: asString(asRecord(fields.priority).name, "None"),
     blocked: isBlockedIssue(fields),
+    ...(blockedSignals(fields).length > 0
+      ? { blockedSignals: blockedSignals(fields) }
+      : {}),
     url: browseIssueUrl(key, siteUrl),
     updatedAt: asString(fields.updated, new Date(0).toISOString()),
     ...(description ? { description } : {}),
@@ -323,6 +356,8 @@ export function normalisePullRequest(
     url: asString(asRecord(links.html).href),
     commits,
     ...(changedFiles !== undefined ? { changedFiles } : {}),
+    ...(asString(body.created_on) ? { createdAt: asString(body.created_on) } : {}),
+    ...(asString(body.updated_on) ? { updatedAt: asString(body.updated_on) } : {}),
   };
 }
 
@@ -356,8 +391,99 @@ export interface AnalysisResult {
   knowledgeMessage: string;
   /** Relationships around the change, graph-backed where available. */
   connectedContext: ConnectedContext;
+  /** What changed since the last analysis of this pull request. */
+  changes: ChangeSummary;
+  /**
+   * Structured answers for the Rovo agent and MCP tools, derived only
+   * from this analysis: blockers, unresolved issues, evidence per
+   * finding, the change summary and recommended next investigations.
+   */
+  reviewerBrief: ReviewerBrief;
+  /** Engineering investigation and decision-support report. */
+  report: InvestigationReport;
   /** Non-fatal problems, e.g. a linked issue the user cannot see. */
   warnings: string[];
+}
+
+/**
+ * Structured reviewer answers, built from one analysis result only.
+ *
+ * Each field maps to a question a reviewer asks in Rovo chat, so the
+ * agent answers from returned data instead of inventing conclusions.
+ */
+export interface ReviewerBrief {
+  /** What is blocking this pull request, in plain statements. */
+  blockers: string[];
+  /** Linked issues that remain unresolved. */
+  unresolvedIssues: Array<{
+    key: string;
+    summary: string;
+    status: string;
+    blocked: boolean;
+    url: string;
+  }>;
+  /** Evidence behind each finding, for "what supports this finding". */
+  evidence: Array<{
+    findingId: string;
+    summary: string;
+    severity: string;
+    confidence: string;
+    reason: string;
+    evidence: Array<{ label: string; url: string }>;
+    recommendation: string;
+  }>;
+  /** What changed since the last analysis. */
+  changes: ChangeSummary;
+  /** What the reviewer should investigate next, from the findings. */
+  nextInvestigations: string[];
+}
+
+/**
+ * Engineering investigation and decision-support report.
+ *
+ * Every analysis is organised into the same sections on the dashboard
+ * and in agent and MCP output. Sections with no data say so plainly.
+ * Timeline entries come only from real timestamps on the records.
+ */
+export interface InvestigationReport {
+  pullRequestSummary: {
+    id: number;
+    title: string;
+    state: string;
+    sourceBranch: string;
+    url: string;
+    analysedAt: string;
+    linkedIssueKeys: string[];
+  };
+  linkedIssues: Array<{
+    key: string;
+    summary: string;
+    status: string;
+    statusCategory: string;
+    blocked: boolean;
+    priority: string;
+    updatedAt: string;
+    url: string;
+  }>;
+  linkedIssuesMessage: string;
+  evidenceTimeline: Array<{ at: string; label: string; source: string }>;
+  evidenceTimelineMessage: string;
+  filesAndSensitivePaths: {
+    changedFiles: string[];
+    sensitivePaths: Array<{ criticalPath: string; files: string[] }>;
+    message: string;
+  };
+  riskFindings: RiskFinding[];
+  riskFindingsMessage: string;
+  recommendedNextActions: string[];
+  reviewerDecisions: {
+    /** Decisions confirmed in the dashboard during this session. */
+    decisions: string[];
+    /** Findings and issues still unresolved after this analysis. */
+    unresolved: string[];
+    message: string;
+  };
+  changes: ChangeSummary;
 }
 
 /**
@@ -624,32 +750,50 @@ export function confluencePageAri(cloudId: string, pageId: string): string {
 }
 
 /**
- * Teamwork Graph curated query for one Jira work item: hierarchy
- * (parent, child, blocking, blocked-by, linked), linked external pull
- * requests, and linked goals. Curated fields need no registration.
+ * Teamwork Graph curated queries, one traversal per request.
+ *
+ * Field audit against the live schema, 13 December 2026: the first
+ * live read failed validation because JiraWorkItem has no `title`
+ * field (the curated-queries examples still show one). The object
+ * type reference is authoritative: JiraWorkItem exposes key, summary,
+ * webUrl and status. AtlassianGoal exposes name, not title.
+ * ExternalPullRequest and ConfluencePage do expose title. Each
+ * traversal is a separate request so one schema surprise cannot take
+ * down the others; failures fall back to labelled connected context.
  * Operation names must match the [company]_[operation] shape.
  */
-export const TEAMWORK_GRAPH_ISSUE_QUERY = `
-query contextguard_issueGraph($id: ID!) {
+export const TEAMWORK_GRAPH_HIERARCHY_QUERY = `
+query contextguard_issueHierarchy($id: ID!) {
   hierarchy: jiraWorkItemHierarchy(id: $id, first: 10) {
-    edges { node { __typename ... on JiraWorkItem { id title } } }
-  }
-  pullRequests: jiraWorkItemLinkedExternalPullRequests(id: $id, first: 10) {
-    edges { node { __typename ... on ExternalPullRequest { id title } } }
-  }
-  goals: jiraWorkItemGoals(id: $id, first: 10) {
-    edges { node { __typename ... on AtlassianGoal { id title } } }
+    edges { node { __typename ... on JiraWorkItem { id key summary webUrl status { name } } } }
   }
 }`;
 
-/** Teamwork Graph curated query for one Confluence page's people. */
-export const TEAMWORK_GRAPH_PAGE_QUERY = `
-query contextguard_pagePeople($id: ID!) {
-  contributors: confluencePageContributors(id: $id, first: 10) {
-    edges { node { __typename ... on AtlassianUser { id displayName } } }
+export const TEAMWORK_GRAPH_PULL_REQUESTS_QUERY = `
+query contextguard_issuePullRequests($id: ID!) {
+  pullRequests: jiraWorkItemLinkedExternalPullRequests(id: $id, first: 10) {
+    edges { node { __typename ... on ExternalPullRequest { id title displayId url } } }
   }
+}`;
+
+export const TEAMWORK_GRAPH_GOALS_QUERY = `
+query contextguard_issueGoals($id: ID!) {
+  goals: jiraWorkItemGoals(id: $id, first: 10) {
+    edges { node { __typename ... on AtlassianGoal { id name key url } } }
+  }
+}`;
+
+export const TEAMWORK_GRAPH_CONTRIBUTORS_QUERY = `
+query contextguard_pageContributors($id: ID!) {
+  contributors: confluencePageContributors(id: $id, first: 10) {
+    edges { node { __typename ... on AtlassianUser { id name } } }
+  }
+}`;
+
+export const TEAMWORK_GRAPH_LINKED_PAGES_QUERY = `
+query contextguard_pageLinkedPages($id: ID!) {
   linkedPages: confluencePageLinkedConfluencePages(id: $id, first: 10) {
-    edges { node { __typename ... on ConfluencePage { id title } } }
+    edges { node { __typename ... on ConfluencePage { id title webUrl } } }
   }
 }`;
 
@@ -778,99 +922,127 @@ async function mapRelationships(
   const graphCloudId: string = cloudId;
   const graph: ConnectedRelationship[] = [];
   const failures: string[] = [];
+  const requestGraph = ports.requestTeamworkGraph;
+  const runTraversal = async (
+    query: string,
+    variables: Record<string, unknown>,
+    operationName: string,
+    field: string,
+    toRelationship: (node: RawJson) => ConnectedRelationship,
+  ): Promise<void> => {
+    try {
+      const body = await requestGraph(query, variables, operationName);
+      const errors = graphErrors(body);
+      if (errors[0]) failures.push(errors[0]);
+      for (const node of graphNodes(body, field)) {
+        graph.push(toRelationship(node));
+      }
+    } catch (error) {
+      failures.push(
+        error instanceof Error ? error.message : "Teamwork Graph failed",
+      );
+    }
+  };
   for (const issue of issues.slice(0, 3)) {
     const issueId: string = issue.id ?? "";
     if (!issueId) continue;
-    try {
-      const body = await ports.requestTeamworkGraph(
-        TEAMWORK_GRAPH_ISSUE_QUERY,
-        { id: jiraWorkItemAri(graphCloudId, issueId) },
-        "contextguard_issueGraph",
-      );
-      const errors = graphErrors(body);
-      const firstError = errors[0];
-      if (firstError) failures.push(firstError);
-      for (const node of graphNodes(body, "hierarchy")) {
-        graph.push({
-          id: `twg-hierarchy-${issue.key}-${asString(node.id)}`,
-          fromType: "Jira issue",
-          fromLabel: issue.key,
-          fromUrl: issue.url,
-          relation: "related work item (Teamwork Graph)",
-          toType: "Jira issue",
-          toLabel: asString(node.title, asString(node.id)),
-          source: "teamwork-graph",
-        });
-      }
-      for (const node of graphNodes(body, "pullRequests")) {
-        graph.push({
-          id: `twg-pr-${issue.key}-${asString(node.id)}`,
-          fromType: "Jira issue",
-          fromLabel: issue.key,
-          fromUrl: issue.url,
-          relation: "linked pull request (Teamwork Graph)",
-          toType: "Pull request",
-          toLabel: asString(node.title, asString(node.id)),
-          source: "teamwork-graph",
-        });
-      }
-      for (const node of graphNodes(body, "goals")) {
-        graph.push({
-          id: `twg-goal-${issue.key}-${asString(node.id)}`,
-          fromType: "Jira issue",
-          fromLabel: issue.key,
-          fromUrl: issue.url,
-          relation: "contributes to goal (Teamwork Graph)",
-          toType: "Goal",
-          toLabel: asString(node.title, asString(node.id)),
-          source: "teamwork-graph",
-        });
-      }
-    } catch (error) {
-      failures.push(
-        error instanceof Error ? error.message : "Teamwork Graph failed",
-      );
-    }
+    const ari = jiraWorkItemAri(graphCloudId, issueId);
+    await runTraversal(
+      TEAMWORK_GRAPH_HIERARCHY_QUERY,
+      { id: ari },
+      "contextguard_issueHierarchy",
+      "hierarchy",
+      (node) => ({
+        id: `twg-hierarchy-${issue.key}-${asString(node.id)}`,
+        fromType: "Jira issue",
+        fromLabel: issue.key,
+        fromUrl: issue.url,
+        relation: "related work item (Teamwork Graph)",
+        toType: "Jira issue",
+        toLabel:
+          [asString(node.key), asString(node.summary)]
+            .filter(Boolean)
+            .join(": ") || asString(node.id),
+        ...(asString(node.webUrl) ? { toUrl: asString(node.webUrl) } : {}),
+        source: "teamwork-graph",
+      }),
+    );
+    await runTraversal(
+      TEAMWORK_GRAPH_PULL_REQUESTS_QUERY,
+      { id: ari },
+      "contextguard_issuePullRequests",
+      "pullRequests",
+      (node) => ({
+        id: `twg-pr-${issue.key}-${asString(node.id)}`,
+        fromType: "Jira issue",
+        fromLabel: issue.key,
+        fromUrl: issue.url,
+        relation: "linked pull request (Teamwork Graph)",
+        toType: "Pull request",
+        toLabel: asString(node.title, asString(node.id)),
+        ...(asString(node.url) ? { toUrl: asString(node.url) } : {}),
+        source: "teamwork-graph",
+      }),
+    );
+    await runTraversal(
+      TEAMWORK_GRAPH_GOALS_QUERY,
+      { id: ari },
+      "contextguard_issueGoals",
+      "goals",
+      (node) => ({
+        id: `twg-goal-${issue.key}-${asString(node.id)}`,
+        fromType: "Jira issue",
+        fromLabel: issue.key,
+        fromUrl: issue.url,
+        relation: "contributes to goal (Teamwork Graph)",
+        toType: "Goal",
+        toLabel:
+          [asString(node.key), asString(node.name)]
+            .filter(Boolean)
+            .join(": ") || asString(node.id),
+        ...(asString(node.url) ? { toUrl: asString(node.url) } : {}),
+        source: "teamwork-graph",
+      }),
+    );
   }
   for (const page of knowledge.slice(0, 3)) {
-    try {
-      const body = await ports.requestTeamworkGraph(
-        TEAMWORK_GRAPH_PAGE_QUERY,
-        { id: confluencePageAri(graphCloudId, page.id ?? "") },
-        "contextguard_pagePeople",
-      );
-      const errors = graphErrors(body);
-      const firstError = errors[0];
-      if (firstError) failures.push(firstError);
-      for (const node of graphNodes(body, "contributors")) {
-        graph.push({
-          id: `twg-contributor-${page.id}-${asString(node.id)}`,
-          fromType: "Confluence page",
-          fromLabel: page.title,
-          fromUrl: page.url,
-          relation: "contributed to by (Teamwork Graph)",
-          toType: "Person",
-          toLabel: asString(node.displayName, asString(node.id)),
-          source: "teamwork-graph",
-        });
-      }
-      for (const node of graphNodes(body, "linkedPages")) {
-        graph.push({
-          id: `twg-linked-page-${page.id}-${asString(node.id)}`,
-          fromType: "Confluence page",
-          fromLabel: page.title,
-          fromUrl: page.url,
-          relation: "links to (Teamwork Graph)",
-          toType: "Confluence page",
-          toLabel: asString(node.title, asString(node.id)),
-          source: "teamwork-graph",
-        });
-      }
-    } catch (error) {
-      failures.push(
-        error instanceof Error ? error.message : "Teamwork Graph failed",
-      );
-    }
+    const ari = confluencePageAri(graphCloudId, page.id ?? "");
+    await runTraversal(
+      TEAMWORK_GRAPH_CONTRIBUTORS_QUERY,
+      { id: ari },
+      "contextguard_pageContributors",
+      "contributors",
+      (node) => ({
+        id: `twg-contributor-${page.id}-${asString(node.id)}`,
+        fromType: "Confluence page",
+        fromLabel: page.title,
+        fromUrl: page.url,
+        relation: "contributed to by (Teamwork Graph)",
+        toType: "Person",
+        toLabel:
+          asString(node.name) ||
+          asString(node.displayName) ||
+          asString(node.id),
+        source: "teamwork-graph",
+      }),
+    );
+    await runTraversal(
+      TEAMWORK_GRAPH_LINKED_PAGES_QUERY,
+      { id: ari },
+      "contextguard_pageLinkedPages",
+      "linkedPages",
+      (node) => ({
+        id: `twg-linked-page-${page.id}-${asString(node.id)}`,
+        fromType: "Confluence page",
+        fromLabel: page.title,
+        fromUrl: page.url,
+        relation: "links to (Teamwork Graph)",
+        toType: "Confluence page",
+        toLabel: asString(node.title, asString(node.id)),
+        ...(asString(node.webUrl) ? { toUrl: asString(node.webUrl) } : {}),
+        source: "teamwork-graph",
+      }),
+    );
   }
   if (graph.length > 0) {
     return {
@@ -898,10 +1070,247 @@ async function mapRelationships(
   };
 }
 
+/** Critical files in this change, by the effective critical paths. */
+export function criticalFilesFor(
+  context: PullRequestContext,
+  criticalPaths: string[],
+): string[] {
+  return (context.changedFiles ?? []).filter((file) =>
+    criticalPaths.some((path) => matchesCriticalPath(file, path)),
+  );
+}
+
+/**
+ * Change detection against the stored snapshot.
+ *
+ * Reads the previous snapshot, diffs, then stores the current one,
+ * overwriting it. Storage problems degrade to an unavailable summary;
+ * they never fail the analysis and never invent a diff.
+ */
+async function detectChanges(
+  identity: SnapshotIdentity,
+  current: AnalysisSnapshot,
+  ports: AnalysisPorts,
+): Promise<ChangeSummary> {
+  if (!ports.getSnapshot || !ports.setSnapshot) {
+    return unavailableChangeSummary(
+      "snapshot storage is not available in this context.",
+    );
+  }
+  const key = snapshotStorageKey(identity);
+  let previous: AnalysisSnapshot | undefined;
+  try {
+    previous = parseSnapshot(await ports.getSnapshot(key));
+  } catch {
+    return unavailableChangeSummary(
+      "the previous snapshot could not be read from storage.",
+    );
+  }
+  const summary = previous
+    ? comparedChangeSummary(previous, current)
+    : firstAnalysisSummary();
+  try {
+    await ports.setSnapshot(key, current);
+  } catch {
+    return {
+      ...summary,
+      message:
+        summary.message +
+        " The new snapshot could not be stored, so the next analysis " +
+        "may compare against an older snapshot.",
+    };
+  }
+  return summary;
+}
+
+/** Structured reviewer answers derived from this analysis only. */
+export function buildReviewerBrief(input: {
+  issues: LinkedIssue[];
+  findings: RiskFinding[];
+  changes: ChangeSummary;
+}): ReviewerBrief {
+  const blockers: string[] = [];
+  for (const issue of input.issues) {
+    if (issue.blocked) {
+      blockers.push(
+        `${issue.key} is blocked (status: ${issue.status}). ` +
+          "Resolve the blocker or record why merging is still safe.",
+      );
+    }
+  }
+  for (const finding of input.findings) {
+    if (finding.severity === "high" && !finding.id.startsWith("R-02")) {
+      blockers.push(`${finding.summary} ${finding.recommendation}`);
+    }
+  }
+  if (blockers.length === 0) {
+    blockers.push(
+      "Nothing in this analysis is blocking the pull request. No " +
+        "linked issue is flagged blocked and there are no " +
+        "high-severity findings.",
+    );
+  }
+  const unresolvedIssues = input.issues
+    .filter((issue) => issue.statusCategory !== "done")
+    .map((issue) => ({
+      key: issue.key,
+      summary: issue.summary,
+      status: issue.status,
+      blocked: issue.blocked,
+      url: issue.url,
+    }));
+  const nextInvestigations = [
+    ...new Set(input.findings.map((finding) => finding.recommendation)),
+  ];
+  return {
+    blockers,
+    unresolvedIssues,
+    evidence: input.findings.map((finding) => ({
+      findingId: finding.id,
+      summary: finding.summary,
+      severity: finding.severity,
+      confidence: `${finding.confidenceTier} (confidence ${finding.confidence})`,
+      reason: finding.reason,
+      evidence: finding.evidence.map((entry) => ({
+        label: entry.label,
+        url: entry.url,
+      })),
+      recommendation: finding.recommendation,
+    })),
+    changes: input.changes,
+    nextInvestigations:
+      nextInvestigations.length > 0
+        ? nextInvestigations
+        : [
+            "No investigation is suggested by this analysis. There are " +
+              "no findings to follow up.",
+          ],
+  };
+}
+
+/** Assemble the investigation report from one analysis. */
+export function buildInvestigationReport(input: {
+  context: PullRequestContext;
+  issues: LinkedIssue[];
+  findings: RiskFinding[];
+  changes: ChangeSummary;
+  brief: ReviewerBrief;
+  criticalPaths: string[];
+  analysedAt: string;
+}): InvestigationReport {
+  const { context, issues, findings, changes, brief } = input;
+  const timeline: InvestigationReport["evidenceTimeline"] = [];
+  const addEvent = (at: string | undefined, label: string, source: string) => {
+    if (at && !Number.isNaN(Date.parse(at))) {
+      timeline.push({ at, label, source });
+    }
+  };
+  addEvent(context.createdAt, `Pull request created: ${context.title}`, "bitbucket");
+  addEvent(context.updatedAt, "Pull request last updated", "bitbucket");
+  for (const issue of issues) {
+    addEvent(
+      issue.updatedAt,
+      `${issue.key} last updated (status: ${issue.status})`,
+      "jira",
+    );
+  }
+  if (changes.previousAnalysedAt) {
+    addEvent(changes.previousAnalysedAt, "Previous ContextGuard analysis", "contextguard");
+    for (const change of changes.changes) {
+      addEvent(input.analysedAt, `Change since then: ${change.message}`, "contextguard");
+    }
+  }
+  addEvent(input.analysedAt, "This ContextGuard analysis", "contextguard");
+  timeline.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+
+  const changedFiles = context.changedFiles ?? [];
+  const sensitivePaths = input.criticalPaths
+    .map((criticalPath) => ({
+      criticalPath,
+      files: changedFiles.filter((file) =>
+        matchesCriticalPath(file, criticalPath),
+      ),
+    }))
+    .filter((entry) => entry.files.length > 0);
+
+  const unresolved = [
+    ...brief.unresolvedIssues.map(
+      (issue) =>
+        `${issue.key} remains unresolved (status: ${issue.status}` +
+        `${issue.blocked ? ", blocked" : ""}).`,
+    ),
+    ...findings.map(
+      (finding) => `Finding ${finding.id} is open: ${finding.summary}`,
+    ),
+  ];
+
+  return {
+    pullRequestSummary: {
+      id: context.id,
+      title: context.title,
+      state: context.state,
+      sourceBranch: context.sourceBranch,
+      url: context.url,
+      analysedAt: input.analysedAt,
+      linkedIssueKeys: issues.map((issue) => issue.key),
+    },
+    linkedIssues: issues.map((issue) => ({
+      key: issue.key,
+      summary: issue.summary,
+      status: issue.status,
+      statusCategory: issue.statusCategory,
+      blocked: issue.blocked,
+      priority: issue.priority,
+      updatedAt: issue.updatedAt,
+      url: issue.url,
+    })),
+    linkedIssuesMessage:
+      issues.length > 0
+        ? `${issues.length} linked Jira issue(s) read live.`
+        : "No linked Jira issues were read for this change.",
+    evidenceTimeline: timeline,
+    evidenceTimelineMessage:
+      timeline.length > 0
+        ? "Events in time order, from record timestamps only."
+        : "No timestamped evidence is available for this change.",
+    filesAndSensitivePaths: {
+      changedFiles,
+      sensitivePaths,
+      message:
+        context.changedFiles === undefined
+          ? "Changed files were not available, so sensitive paths " +
+            "could not be checked."
+          : changedFiles.length === 0
+            ? "The pull request reports no changed files."
+            : sensitivePaths.length > 0
+              ? `${sensitivePaths.length} sensitive path area(s) affected.`
+              : "No changed file matches a critical path.",
+    },
+    riskFindings: findings,
+    riskFindingsMessage:
+      findings.length > 0
+        ? `${findings.length} risk finding(s), each with evidence, ` +
+          "confidence tier and basis."
+        : "No delivery-risk findings for this change.",
+    recommendedNextActions: brief.nextInvestigations,
+    reviewerDecisions: {
+      decisions: [],
+      unresolved,
+      message:
+        "No reviewer decisions are recorded by the analysis itself. " +
+        "Decisions confirmed in the dashboard, such as a follow-up " +
+        "created, a comment posted or a status moved, are shown there " +
+        "as they happen. Everything listed as unresolved remains open.",
+    },
+    changes,
+  };
+}
+
 async function runAnalysis(
   context: PullRequestContext,
   ports: AnalysisPorts,
   options: AnalysisOptions,
+  identity: SnapshotIdentity,
   extraWarnings: string[] = [],
 ): Promise<AnalysisResult> {
   const correlation = extractIssueKeys(context);
@@ -910,9 +1319,6 @@ async function runAnalysis(
     ports,
     options.siteUrl,
   );
-  // R-04 criteria: caller-supplied text wins. Otherwise derive from the
-  // linked issues' descriptions, so the rule works in the UI/agent paths
-  // that never ask for criteria.
   const derivedCriteria = options.acceptanceCriteria
     ? undefined
     : issues
@@ -922,10 +1328,8 @@ async function runAnalysis(
   const effectiveOptions: AnalysisOptions = derivedCriteria
     ? { ...options, acceptanceCriteria: derivedCriteria }
     : options;
-  // Intelligence engine: context retrieval (Confluence knowledge),
-  // relationship mapping (Teamwork Graph plus retrieved records), then
-  // risk analysis (deterministic rules). Knowledge and graph failures
-  // degrade to honest status messages, never fabricated context.
+  const config = toConfig(effectiveOptions);
+  const findings = analyze(context, issues, config);
   const knowledgeOutcome = await retrieveKnowledge(
     context,
     issues,
@@ -939,6 +1343,24 @@ async function runAnalysis(
     ports,
     options,
   );
+  const snapshot = buildSnapshot({
+    identity,
+    issues,
+    criticalFiles: criticalFilesFor(context, config.criticalPaths),
+    findings,
+    analysedAt: config.now,
+  });
+  const changes = await detectChanges(identity, snapshot, ports);
+  const reviewerBrief = buildReviewerBrief({ issues, findings, changes });
+  const report = buildInvestigationReport({
+    context,
+    issues,
+    findings,
+    changes,
+    brief: reviewerBrief,
+    criticalPaths: config.criticalPaths,
+    analysedAt: config.now,
+  });
   return {
     pullRequest: {
       id: context.id,
@@ -949,9 +1371,12 @@ async function runAnalysis(
     },
     correlatedIssueKeys: correlation,
     issues,
-    findings: analyze(context, issues, toConfig(effectiveOptions)),
+    findings,
     ...knowledgeOutcome,
     connectedContext,
+    changes,
+    reviewerBrief,
+    report,
     warnings: [...extraWarnings, ...warnings],
   };
 }
@@ -1004,7 +1429,13 @@ export async function analyzeLivePullRequest(
   }
 
   const context = normalisePullRequest(body, commitsBody, diffstatBody);
-  return runAnalysis(context, ports, options, warnings);
+  return runAnalysis(
+    context,
+    ports,
+    options,
+    { workspace, repository, pullRequestId },
+    warnings,
+  );
 }
 
 /**
@@ -1038,7 +1469,14 @@ export async function analyzeSuppliedContext(
     commits: [],
     ...(input.changedFiles ? { changedFiles: input.changedFiles } : {}),
   };
-  return runAnalysis(context, ports, options);
+  return runAnalysis(context, ports, options, {
+    workspace: "supplied-context",
+    repository: "supplied-context",
+    pullRequestId: 0,
+    discriminator: hashDiscriminator(
+      `${input.title}\n${input.sourceBranch ?? ""}`,
+    ),
+  });
 }
 
 /** Parse a comma/newline separated critical-paths input from UI/agent. */
@@ -1373,38 +1811,127 @@ export async function linkFollowUpToIssues(
   return { followUpKey: input.followUpKey, linkedIssueKeys: targets };
 }
 
-/** Plain-text rendering of a result, for Rovo/MCP action responses. */
+/**
+ * Plain-text investigation report, for Rovo and MCP action responses.
+ *
+ * Structured in the same sections as the dashboard report, with the
+ * reviewer questions answered from the analysis data only. The agent
+ * prompt directs it to answer from these sections, not invent.
+ */
 export function summariseResult(result: AnalysisResult): string {
-  const header =
-    result.pullRequest.id > 0
-      ? `Pull request #${result.pullRequest.id}: ${result.pullRequest.title}`
-      : `Supplied context: ${result.pullRequest.title}`;
-  const lines = [header];
-  if (result.correlatedIssueKeys.length === 0) {
-    lines.push("No Jira issue keys were found in the pull request.");
+  const report = result.report;
+  const brief = result.reviewerBrief;
+  const lines: string[] = [];
+  lines.push("ContextGuard investigation report");
+  lines.push("");
+  lines.push("Pull request summary");
+  lines.push(
+    report.pullRequestSummary.id > 0
+      ? `Pull request #${report.pullRequestSummary.id}: ${report.pullRequestSummary.title}`
+      : `Supplied context: ${report.pullRequestSummary.title}`,
+  );
+  lines.push(
+    `State: ${report.pullRequestSummary.state}. Branch: ` +
+      `${report.pullRequestSummary.sourceBranch || "not supplied"}. ` +
+      `Analysed at ${report.pullRequestSummary.analysedAt}.`,
+  );
+  lines.push("");
+  lines.push("Linked Jira issues and current states");
+  if (report.linkedIssues.length === 0) {
+    lines.push(report.linkedIssuesMessage);
   } else {
-    lines.push(
-      `Linked Jira issues: ${result.correlatedIssueKeys
-        .map((entry) => entry.key)
-        .join(", ")}.`,
-    );
-  }
-  if (result.findings.length === 0) {
-    lines.push("No delivery-risk findings.");
-  } else {
-    lines.push(`${result.findings.length} finding(s):`);
-    for (const finding of result.findings) {
+    for (const issue of report.linkedIssues) {
       lines.push(
-        `- [${finding.severity}] ${finding.summary} ` +
-          `Recommendation: ${finding.recommendation}`,
+        `- ${issue.key}: ${issue.summary} Status: ${issue.status}` +
+          `${issue.blocked ? " (blocked)" : ""}. Priority: ` +
+          `${issue.priority}. Last updated ${issue.updatedAt}. ${issue.url}`,
       );
     }
   }
-  for (const warning of result.warnings) {
-    lines.push(`Warning: ${warning}`);
+  lines.push("");
+  lines.push("What is blocking this pull request");
+  for (const blocker of brief.blockers) lines.push(`- ${blocker}`);
+  lines.push("");
+  lines.push("Linked issues that remain unresolved");
+  if (brief.unresolvedIssues.length === 0) {
+    lines.push("None. Every linked issue is done, or none are linked.");
+  } else {
+    for (const issue of brief.unresolvedIssues) {
+      lines.push(
+        `- ${issue.key}: ${issue.summary} (${issue.status}` +
+          `${issue.blocked ? ", blocked" : ""})`,
+      );
+    }
   }
+  lines.push("");
+  lines.push("Evidence timeline");
+  if (report.evidenceTimeline.length === 0) {
+    lines.push(report.evidenceTimelineMessage);
+  } else {
+    for (const event of report.evidenceTimeline) {
+      lines.push(`- ${event.at} [${event.source}] ${event.label}`);
+    }
+  }
+  lines.push("");
+  lines.push("Files and sensitive paths affected");
+  lines.push(report.filesAndSensitivePaths.message);
+  for (const entry of report.filesAndSensitivePaths.sensitivePaths) {
+    lines.push(`- ${entry.criticalPath}: ${entry.files.join(", ")}`);
+  }
+  if (report.filesAndSensitivePaths.changedFiles.length > 0) {
+    lines.push(
+      `Changed files: ${report.filesAndSensitivePaths.changedFiles.join(", ")}`,
+    );
+  }
+  lines.push("");
+  lines.push("Risk findings with explanations");
+  if (result.findings.length === 0) {
+    lines.push(report.riskFindingsMessage);
+  } else {
+    for (const finding of result.findings) {
+      lines.push(
+        `- ${finding.id} [severity ${finding.severity}, confidence ` +
+          `${finding.confidenceTier}] ${finding.summary}`,
+      );
+      lines.push(`  Why: ${finding.reason}`);
+      lines.push(
+        `  Confidence basis (${finding.confidenceTier}): ` +
+          finding.confidenceBasis.join("; ") +
+          ".",
+      );
+      lines.push(
+        "  Evidence: " +
+          finding.evidence
+            .map((entry) => `${entry.label} (${entry.url})`)
+            .join("; "),
+      );
+      lines.push(`  Recommendation: ${finding.recommendation}`);
+    }
+  }
+  lines.push("");
+  lines.push("What changed since the last analysis");
+  lines.push(result.changes.message);
+  for (const change of result.changes.changes) {
+    lines.push(`- ${change.message}`);
+  }
+  lines.push("");
+  lines.push("Recommended next actions");
+  for (const action of report.recommendedNextActions) {
+    lines.push(`- ${action}`);
+  }
+  lines.push("");
+  lines.push("Reviewer decisions and resolution status");
+  lines.push(report.reviewerDecisions.message);
+  if (report.reviewerDecisions.unresolved.length === 0) {
+    lines.push("Nothing remains unresolved in this analysis.");
+  } else {
+    for (const item of report.reviewerDecisions.unresolved) {
+      lines.push(`- Unresolved: ${item}`);
+    }
+  }
+  lines.push("");
+  lines.push("Related Confluence knowledge");
   if (result.knowledge.length > 0) {
-    lines.push("Related Confluence knowledge:");
     for (const page of result.knowledge) {
       lines.push(
         `- ${page.title}` +
@@ -1420,5 +1947,8 @@ export function summariseResult(result: AnalysisResult): string {
       `${result.connectedContext.relationships.length} relationship(s). ` +
       result.connectedContext.message,
   );
+  for (const warning of result.warnings) {
+    lines.push(`Warning: ${warning}`);
+  }
   return lines.join("\n");
 }

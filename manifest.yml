@@ -45,10 +45,21 @@ modules:
           Bitbucket workspace, repository and pull request number.
         - Use the analyze-supplied-context action when the user pastes a
           pull request title, description or branch instead.
-        - Report findings exactly as the action returns them, with their
-          severity and recommendation. Findings flag delivery risk and
-          missing context only. Never claim a change is unsafe, insecure
-          or has a vulnerability.
+        - Answer only from the investigation report the action returns.
+          It is organised to answer: what is blocking this pull
+          request, which linked issues remain unresolved, what
+          evidence supports a finding, what changed since the last
+          analysis, and what the reviewer should investigate next.
+          Quote the relevant section. Never invent conclusions,
+          blockers, evidence or changes that are not in the result.
+          If a section says there is no data, say that plainly.
+        - Report findings exactly as the action returns them, with
+          severity, confidence tier and confidence basis. Severity is
+          how much a finding matters. The confidence tier is how well
+          the evidence supports it: confirmed, strong or suggestion.
+          Never present a suggestion-confidence finding as proven.
+          Findings flag delivery risk and missing context only. Never
+          claim a change is unsafe, insecure or has a vulnerability.
         - If an action says Bitbucket is not connected, tell the user to
           open ContextGuard from the Jira Apps menu and connect Bitbucket
           there, and offer the supplied-context check instead.
@@ -57,10 +68,9 @@ modules:
           dashboard in Jira, where a human confirms each action. Direct
           the user there for any change.
       conversationStarters:
-        - Check pull request 1 in workspace preshly90-dev, repository
-          contextguard-demo
-        - "Check this change against Jira: ABC-123 password reset, branch
-          feature/ABC-123-reset"
+        - What is blocking pull request 3 in preshly90-dev/contextguard-demo?
+        - What changed since the last analysis of pull request 3?
+        - "Check this change against Jira: ABC-123, branch feature/ABC-123"
       actions:
         - analyze-pull-request
         - analyze-supplied-context
@@ -76,10 +86,9 @@ modules:
       function: analyze-pr-fn
       actionVerb: GET
       description: >
-        Analyse one Bitbucket pull request against the Jira issues it
-        mentions, related Confluence knowledge and Teamwork Graph
-        context. Returns evidence-backed delivery-risk findings.
-        Read-only. Needs Bitbucket connected in the ContextGuard page.
+        Analyse a Bitbucket pull request against linked Jira issues.
+        Returns an investigation report with blockers, evidence,
+        confidence tiers, changes and next actions. Read-only.
       inputs:
         workspace:
           title: Bitbucket workspace
@@ -122,10 +131,9 @@ modules:
       function: analyze-supplied-fn
       actionVerb: GET
       description: >
-        Analyse supplied pull-request context (title, description, branch,
-        changed files) against the live Jira issues it mentions, related
-        Confluence knowledge and Teamwork Graph context. Read-only, no
-        Bitbucket access needed.
+        Analyse supplied pull-request context against live Jira issues.
+        Returns the same investigation report, including change
+        detection. Read-only, no Bitbucket access needed.
       inputs:
         title:
           title: Pull request title
@@ -193,6 +201,9 @@ resources:
       entry-2: jira-issue-panel.jsx
 permissions:
   scopes:
+    # Analysis snapshots for change detection (Forge KVS). Minimal,
+    # no personal data. See PRIVACY.md.
+    - storage:app
     - read:jira-work
     - write:jira-work
     # Organisational knowledge: Confluence CQL search, read-only.
