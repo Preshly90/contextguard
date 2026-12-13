@@ -60,9 +60,13 @@ modules:
           Never present a suggestion-confidence finding as proven.
           Findings flag delivery risk and missing context only. Never
           claim a change is unsafe, insecure or has a vulnerability.
-        - If an action says Bitbucket is not connected, tell the user to
-          open ContextGuard from the Jira Apps menu and connect Bitbucket
-          there, and offer the supplied-context check instead.
+        - If an action says Bitbucket could not be read in chat, do
+          not stop. Immediately ask the user to paste the pull request
+          title, description and source branch here, then run the
+          supplied-context check. Also give the dashboard path: open
+          ContextGuard from the Jira Apps menu on this site, connect
+          Bitbucket there if prompted, and analyse the pull request
+          on the dashboard for the full live read.
         - You cannot write to Jira. Creating follow-ups, commenting,
           transitioning and linking all happen on the ContextGuard
           dashboard in Jira, where a human confirms each action. Direct

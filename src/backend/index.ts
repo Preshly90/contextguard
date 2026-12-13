@@ -237,10 +237,19 @@ const ports: AnalysisPorts = {
   },
 
   async fetchBitbucketWorkspaces() {
+    // /2.0/workspaces is not a list endpoint. The documented list is
+    // /2.0/user/workspaces, which needs workspace-membership read on
+    // the OAuth consumer. If that is refused, derive workspaces from
+    // repositories the user can access, which the consumer's
+    // repositories-read permission already covers.
     const response = await bitbucket().fetch(
-      "/2.0/workspaces?pagelen=50",
+      "/2.0/user/workspaces?pagelen=50",
     );
-    return readJson("Bitbucket", response);
+    if (response.ok) return readJson("Bitbucket", response);
+    const fallback = await bitbucket().fetch(
+      "/2.0/repositories?role=member&pagelen=50",
+    );
+    return readJson("Bitbucket", fallback);
   },
 
   async fetchBitbucketRepositories(workspace) {
@@ -418,20 +427,39 @@ async function ensureBitbucketCredentials(
   return true;
 }
 
+/** True when a Bitbucket read failed for authentication reasons. */
+function isBitbucketAuthError(error: unknown): boolean {
+  if (error instanceof UpstreamError) {
+    return (
+      (error.status === 401 || error.status === 403) &&
+      error.message.startsWith("Bitbucket returned")
+    );
+  }
+  const name = asRecord(error).name;
+  const message = error instanceof Error ? error.message : "";
+  return (
+    name === "NEEDS_AUTHENTICATION_ERR" ||
+    /needs_authentication|authentication required/i.test(message)
+  );
+}
+
 function needsBitbucketAuth(environment?: string) {
   return {
     status: "needs-bitbucket-authorisation",
     ...(environment ? { environment } : {}),
     summary:
-      "Bitbucket is not connected for this user in this app " +
-      "environment yet, so the pull request cannot be read. Forge " +
-      "keeps a separate outbound-auth container per environment, so " +
-      "consent given on a different environment or site does not " +
-      "carry over. Open ContextGuard from the Jira Apps menu on this " +
-      "site, connect Bitbucket there, then ask again. Alternatively, " +
-      "supply the pull request title, description and branch and " +
-      "ContextGuard will check the linked Jira issues without " +
-      "Bitbucket access.",
+      "ContextGuard could not read this pull request from Bitbucket " +
+      "in this chat context, even though the dashboard may already " +
+      "be connected. Do not stop here. Ask the user to paste the " +
+      "pull request title, description and source branch in this " +
+      "chat, then run the supplied-context check immediately; that " +
+      "checks the linked Jira issues, Confluence knowledge and " +
+      "Teamwork Graph context without Bitbucket access. For the " +
+      "full live read, open ContextGuard from the Jira Apps menu " +
+      "on this site, connect Bitbucket there if prompted, and " +
+      "analyse the pull request on the dashboard. Forge keeps a " +
+      "separate outbound-auth container per environment, so consent " +
+      "given on a different environment or site does not carry over.",
   };
 }
 
@@ -491,15 +519,28 @@ async function runPullRequestAnalysis(
   const repository = requireString(payload.repository, "repository");
   const pullRequestId = requirePullRequestId(payload.pullRequestId);
 
-  if (!(await ensureBitbucketCredentials(interactive))) {
+  const hasCredentials = await ensureBitbucketCredentials(interactive);
+  if (!hasCredentials && interactive) {
     return needsBitbucketAuth(environment);
   }
-  const result = await analyzeLivePullRequest(
-    { workspace, repository, pullRequestId },
-    ports,
-    analysisOptions(payload, siteUrl, cloudId),
-  );
-  return { status: "ok", summary: summariseResult(result), ...result };
+  // Non-interactive (Rovo/MCP action): hasCredentials has been seen
+  // returning false in action context for a user whose dashboard
+  // consent works on the same site, so do not trust it as the only
+  // gate. Attempt the read; the provider fetch is the real test.
+  // An authentication failure becomes the honest fallback below.
+  try {
+    const result = await analyzeLivePullRequest(
+      { workspace, repository, pullRequestId },
+      ports,
+      analysisOptions(payload, siteUrl, cloudId),
+    );
+    return { status: "ok", summary: summariseResult(result), ...result };
+  } catch (error) {
+    if (!interactive && isBitbucketAuthError(error)) {
+      return needsBitbucketAuth(environment);
+    }
+    throw error;
+  }
 }
 
 async function runSuppliedContextAnalysis(
@@ -726,23 +767,51 @@ resolver.define("previewFollowUp", async ({ payload }) => {
 });
 
 resolver.define("listBitbucketWorkspaces", async () => {
-  if (!(await ensureBitbucketCredentials(false))) {
-    return { workspaces: [], needsAuthorisation: true };
+  try {
+    if (!(await ensureBitbucketCredentials(false))) {
+      return { workspaces: [], needsAuthorisation: true };
+    }
+    return {
+      workspaces: await listBitbucketWorkspaces(ports),
+      needsAuthorisation: false,
+    };
+  } catch (error) {
+    // Returned, not thrown, so the dashboard shows an honest selector
+    // state instead of silently hiding the dropdown.
+    return {
+      workspaces: [],
+      needsAuthorisation: false,
+      error:
+        error instanceof Error
+          ? error.message
+          : "Workspace list failed.",
+    };
   }
-  return { workspaces: await listBitbucketWorkspaces(ports) };
 });
 
 resolver.define("listBitbucketRepositories", async ({ payload }) => {
-  if (!(await ensureBitbucketCredentials(false))) {
-    return { repositories: [], needsAuthorisation: true };
+  try {
+    if (!(await ensureBitbucketCredentials(false))) {
+      return { repositories: [], needsAuthorisation: true };
+    }
+    const workspace = requireString(
+      asRecord(payload).workspace,
+      "workspace",
+    );
+    return {
+      repositories: await listBitbucketRepositories(workspace, ports),
+      needsAuthorisation: false,
+    };
+  } catch (error) {
+    return {
+      repositories: [],
+      needsAuthorisation: false,
+      error:
+        error instanceof Error
+          ? error.message
+          : "Repository list failed.",
+    };
   }
-  const workspace = requireString(
-    asRecord(payload).workspace,
-    "workspace",
-  );
-  return {
-    repositories: await listBitbucketRepositories(workspace, ports),
-  };
 });
 
 resolver.define("getAuditLog", async () => {

@@ -824,6 +824,10 @@ export function ContextGuardApp({ mode }) {
   const [requireWorkItem, setRequireWorkItem] = useState(true);
   const [workspaces, setWorkspaces] = useState([]);
   const [repositories, setRepositories] = useState([]);
+  const [workspaceListState, setWorkspaceListState] = useState('idle');
+  const [workspaceListError, setWorkspaceListError] = useState(null);
+  const [repositoryListState, setRepositoryListState] = useState('idle');
+  const [repositoryListError, setRepositoryListError] = useState(null);
   const [recentSelections, setRecentSelections] = useState([]);
   const [result, setResult] = useState(null);
   const [sessionResults, setSessionResults] = useState([]);
@@ -842,21 +846,74 @@ export function ContextGuardApp({ mode }) {
       .catch(() => setStatus({ bitbucketConnected: false }));
   }, []);
 
+  const loadWorkspaces = () => {
+    setWorkspaceListState('loading');
+    setWorkspaceListError(null);
+    invoke('listBitbucketWorkspaces', {})
+      .then((response) => {
+        setWorkspaces(response.workspaces || []);
+        if (response.needsAuthorisation) {
+          setWorkspaceListState('needs-authorisation');
+        } else if (response.error) {
+          setWorkspaceListState('error');
+          setWorkspaceListError(response.error);
+        } else {
+          setWorkspaceListState('ready');
+        }
+      })
+      .catch((err) => {
+        setWorkspaces([]);
+        setWorkspaceListState('error');
+        setWorkspaceListError(
+          err instanceof Error ? err.message : 'Workspace list failed.',
+        );
+      });
+  };
+
   useEffect(() => {
     if (!status || !status.bitbucketConnected) return;
-    invoke('listBitbucketWorkspaces', {})
-      .then((response) => setWorkspaces(response.workspaces || []))
-      .catch(() => setWorkspaces([]));
+    loadWorkspaces();
   }, [status]);
+
+  const loadRepositories = (slug) => {
+    setRepositoryListState('loading');
+    setRepositoryListError(null);
+    invoke('listBitbucketRepositories', { workspace: slug })
+      .then((response) => {
+        setRepositories(response.repositories || []);
+        if (response.needsAuthorisation) {
+          setRepositoryListState('needs-authorisation');
+        } else if (response.error) {
+          setRepositoryListState('error');
+          setRepositoryListError(response.error);
+        } else {
+          setRepositoryListState('ready');
+        }
+      })
+      .catch((err) => {
+        setRepositories([]);
+        setRepositoryListState('error');
+        setRepositoryListError(
+          err instanceof Error ? err.message : 'Repository list failed.',
+        );
+      });
+  };
 
   const chooseWorkspace = (slug) => {
     setWorkspace(slug);
     setRepositories([]);
-    if (!slug) return;
-    invoke('listBitbucketRepositories', { workspace: slug })
-      .then((response) => setRepositories(response.repositories || []))
-      .catch(() => setRepositories([]));
+    setRepositoryListState('idle');
   };
+
+  // Repository selector follows the workspace value however it was
+  // set: selector, recent selection, or manual typing (debounced).
+  useEffect(() => {
+    if (!status || !status.bitbucketConnected) return undefined;
+    const slug = workspace.trim();
+    if (slug.length < 2) return undefined;
+    const timer = setTimeout(() => loadRepositories(slug), 700);
+    return () => clearTimeout(timer);
+  }, [workspace, status]);
 
   useEffect(() => {
     // Issue panel: prefill the supplied-context path with this issue so
@@ -970,48 +1027,104 @@ export function ContextGuardApp({ mode }) {
           ))}
         </Stack>
       ) : null}
-      {workspaces.length > 0 ? (
+      {status && status.bitbucketConnected ? (
         <>
           <Label labelFor="workspace-select">Workspace selector</Label>
-          <Select
-            inputId="workspace-select"
-            placeholder="Choose a workspace"
-            options={workspaces.map((entry) => ({
-              label: entry.name,
-              value: entry.slug,
-            }))}
-            value={
-              workspace
-                ? { label: workspace, value: workspace }
-                : null
-            }
-            onChange={(option) =>
-              chooseWorkspace(option ? option.value : '')
-            }
-          />
-        </>
-      ) : null}
-      {repositories.length > 0 ? (
-        <>
+          {workspaceListState === 'loading' ? (
+            <Text>Loading workspaces from Bitbucket…</Text>
+          ) : workspaceListState === 'needs-authorisation' ? (
+            <Text>
+              Bitbucket authorisation is needed before workspaces can
+              be listed. Type the workspace below, or reconnect
+              Bitbucket above.
+            </Text>
+          ) : workspaceListState === 'error' ? (
+            <>
+              <SectionMessage appearance="warning">
+                <Text>
+                  Workspace list could not be loaded: {workspaceListError}{' '}
+                  Type the workspace below instead.
+                </Text>
+              </SectionMessage>
+              <Button onClick={loadWorkspaces}>Retry workspace list</Button>
+            </>
+          ) : workspaces.length === 0 ? (
+            <Text>
+              No workspaces were returned for this Bitbucket account.
+              Type the workspace below instead.
+            </Text>
+          ) : (
+            <Select
+              inputId="workspace-select"
+              placeholder="Choose a workspace"
+              options={workspaces.map((entry) => ({
+                label: entry.name,
+                value: entry.slug,
+              }))}
+              value={
+                workspace
+                  ? { label: workspace, value: workspace }
+                  : null
+              }
+              onChange={(option) =>
+                chooseWorkspace(option ? option.value : '')
+              }
+            />
+          )}
           <Label labelFor="repository-select">Repository selector</Label>
-          <Select
-            inputId="repository-select"
-            placeholder="Choose a repository"
-            options={repositories.map((entry) => ({
-              label: entry.name,
-              value: entry.slug,
-            }))}
-            value={
-              repository
-                ? { label: repository, value: repository }
-                : null
-            }
-            onChange={(option) =>
-              setRepository(option ? option.value : '')
-            }
-          />
+          {workspace.trim().length < 2 ? (
+            <Text>Choose or type a workspace first.</Text>
+          ) : repositoryListState === 'loading' ? (
+            <Text>Loading repositories from Bitbucket…</Text>
+          ) : repositoryListState === 'needs-authorisation' ? (
+            <Text>
+              Bitbucket authorisation is needed before repositories
+              can be listed. Type the repository below instead.
+            </Text>
+          ) : repositoryListState === 'error' ? (
+            <>
+              <SectionMessage appearance="warning">
+                <Text>
+                  Repository list could not be loaded:{' '}
+                  {repositoryListError} Type the repository below
+                  instead.
+                </Text>
+              </SectionMessage>
+              <Button onClick={() => loadRepositories(workspace.trim())}>
+                Retry repository list
+              </Button>
+            </>
+          ) : repositories.length === 0 &&
+            repositoryListState === 'ready' ? (
+            <Text>
+              No repositories were returned for this workspace. Type
+              the repository below instead.
+            </Text>
+          ) : (
+            <Select
+              inputId="repository-select"
+              placeholder="Choose a repository"
+              options={repositories.map((entry) => ({
+                label: entry.name,
+                value: entry.slug,
+              }))}
+              value={
+                repository
+                  ? { label: repository, value: repository }
+                  : null
+              }
+              onChange={(option) =>
+                setRepository(option ? option.value : '')
+              }
+            />
+          )}
         </>
-      ) : null}
+      ) : (
+        <Text>
+          Workspace and repository selectors appear once Bitbucket is
+          connected. Manual entry below always works.
+        </Text>
+      )}
       <Label labelFor="workspace">Workspace</Label>
       <Textfield
         id="workspace"

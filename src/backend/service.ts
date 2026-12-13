@@ -2103,16 +2103,33 @@ export interface BitbucketChoice {
   name: string;
 }
 
-/** Normalise a Bitbucket workspaces list response. */
+/**
+ * Normalise a Bitbucket workspaces list response.
+ *
+ * The live endpoint is GET /2.0/user/workspaces, which returns
+ * workspace-access entries shaped { workspace: { slug, name },
+ * administrator }. The older /2.0/workspaces path is not a list
+ * endpoint. When the OAuth consumer lacks workspace-membership read,
+ * the backend falls back to GET /2.0/repositories?role=member, whose
+ * repository entries also nest { workspace: { slug, name } }, so
+ * workspaces are derived and de-duplicated from those. Flat
+ * { slug, name } entries are still accepted.
+ */
 export function normaliseWorkspaces(body: RawJson): BitbucketChoice[] {
-  return asArray(body.values)
-    .map((entry) => asRecord(entry))
-    .flatMap((entry) => {
-      const slug = asString(entry.slug);
-      return slug
-        ? [{ slug, name: asString(entry.name, slug) }]
-        : [];
+  const seen = new Set<string>();
+  const choices: BitbucketChoice[] = [];
+  for (const raw of asArray(body.values)) {
+    const entry = asRecord(raw);
+    const nested = asRecord(entry.workspace);
+    const slug = asString(nested.slug) || asString(entry.slug);
+    if (!slug || seen.has(slug)) continue;
+    seen.add(slug);
+    choices.push({
+      slug,
+      name: asString(nested.name) || asString(entry.name, slug),
     });
+  }
+  return choices;
 }
 
 /** Normalise a Bitbucket repositories list response. */

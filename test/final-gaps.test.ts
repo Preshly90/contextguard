@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import {
   AUDIT_LOG_LIMIT,
@@ -312,5 +313,70 @@ describe("workspace and repository selectors", () => {
       await listBitbucketRepositories("preshly90-dev", ports),
       [{ slug: "contextguard-demo", name: "ContextGuard Demo" }],
     );
+  });
+
+  it("normalises the live /user/workspaces nested shape", async () => {
+    const ports = stubPorts({
+      fetchBitbucketWorkspaces: async () => ({
+        values: [
+          {
+            workspace: { slug: "preshly90-dev", name: "Preshly90 Dev" },
+            administrator: true,
+          },
+          { workspace: { name: "No slug" }, administrator: false },
+        ],
+      }),
+    });
+    assert.deepEqual(await listBitbucketWorkspaces(ports), [
+      { slug: "preshly90-dev", name: "Preshly90 Dev" },
+    ]);
+  });
+
+  it("derives de-duplicated workspaces from accessible repositories", async () => {
+    const ports = stubPorts({
+      fetchBitbucketWorkspaces: async () => ({
+        values: [
+          {
+            slug: "contextguard-demo",
+            name: "contextguard-demo",
+            workspace: { slug: "preshly90-dev", name: "Preshly90 Dev" },
+          },
+          {
+            slug: "other-repo",
+            name: "other-repo",
+            workspace: { slug: "preshly90-dev", name: "Preshly90 Dev" },
+          },
+        ],
+      }),
+    });
+    assert.deepEqual(await listBitbucketWorkspaces(ports), [
+      { slug: "preshly90-dev", name: "Preshly90 Dev" },
+    ]);
+  });
+
+  it("wires selectors to live lists with visible honest states", () => {
+    const frontend = readFileSync(
+      new URL(
+        "../src/frontend/main-ui-kit/shared.jsx",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    const backend = readFileSync(
+      new URL("../src/backend/index.ts", import.meta.url),
+      "utf8",
+    );
+    assert.match(frontend, /invoke\('listBitbucketWorkspaces', \{\}\)/);
+    assert.match(
+      frontend,
+      /invoke\('listBitbucketRepositories', \{ workspace: slug \}\)/,
+    );
+    assert.match(frontend, /Loading workspaces from Bitbucket/);
+    assert.match(frontend, /Workspace list could not be loaded/);
+    assert.match(frontend, /Retry workspace list/);
+    assert.match(frontend, /Repository list could not be loaded/);
+    assert.match(backend, /\/2\.0\/user\/workspaces\?pagelen=50/);
+    assert.match(backend, /\/2\.0\/repositories\?role=member&pagelen=50/);
+    assert.doesNotMatch(backend, /"\/2\.0\/workspaces\?pagelen=50"/);
   });
 });
