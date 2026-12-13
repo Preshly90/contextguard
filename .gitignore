@@ -1,0 +1,7 @@
+node_modules/
+.forge-home/
+forge-env.sh
+.env
+.env.*
+*.txt
+dist/

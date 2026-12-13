@@ -1,0 +1,26 @@
+{
+  "name": "contextguard",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "ContextGuard: Forge app correlating Bitbucket pull requests with Jira issues, producing evidence-backed delivery-risk findings from deterministic rules.",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "node --import tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@forge/api": "^8.6.0",
+    "@forge/bridge": "^7.5.0",
+    "@forge/react": "^12.6.1",
+    "@forge/resolver": "^2.0.2",
+    "react": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.0"
+  }
+}

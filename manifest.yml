@@ -1,0 +1,238 @@
+# ContextGuard — Codegeist 2026 Forge app.
+#
+# app.id below is the real registered app id (created outside this local
+# de-risk pass). Do not replace it with a placeholder.
+#
+# The Bitbucket external OAuth provider is a DRAFT pending the live spike
+# in docs/bitbucket-oauth-spike.md: clientId is a placeholder and no
+# OAuth consumer exists yet. Nothing here has been deployed.
+modules:
+  jira:globalPage:
+    - key: jira-global-page
+      resource: main-ui-kit/entry
+      resolver:
+        function: resolver
+      render: native
+      title: ContextGuard
+  jira:issuePanel:
+    - key: jira-issue-panel
+      resource: main-ui-kit/entry-2
+      resolver:
+        function: resolver-2
+      render: native
+      title: ContextGuard
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  rovo:agent:
+    - key: contextguard-agent
+      name: ContextGuard
+      description: >-
+        Checks a Bitbucket pull request against its linked Jira issues and
+        reports evidence-backed delivery-risk findings.
+      prompt: |
+        You are ContextGuard. You help reviewers see missing delivery
+        context around a pull request: linked Jira issues that are not
+        done or are blocked, missing work-item links, stale issue context,
+        acceptance-criteria terms that do not appear in the change, and
+        changes to sensitive paths.
+
+        Rules you must follow:
+        - Use the analyze-pull-request action when the user gives a
+          Bitbucket workspace, repository and pull request number.
+        - Use the analyze-supplied-context action when the user pastes a
+          pull request title, description or branch instead.
+        - Report findings exactly as the action returns them, with their
+          severity and recommendation. Findings flag delivery risk and
+          missing context only. Never claim a change is unsafe, insecure
+          or has a vulnerability.
+        - If an action says Bitbucket is not connected, tell the user to
+          open ContextGuard from the Jira Apps menu and connect Bitbucket
+          there, and offer the supplied-context check instead.
+        - You cannot create Jira issues. If the user wants a follow-up
+          issue, direct them to the ContextGuard page in Jira, where a
+          human confirms creation.
+      conversationStarters:
+        - Check pull request 1 in workspace preshly90-dev, repository
+          contextguard-demo
+        - "Check this change against Jira: ABC-123 password reset, branch
+          feature/ABC-123-reset"
+      actions:
+        - analyze-pull-request
+        - analyze-supplied-context
+  rovo:mcp:
+    - key: contextguard-mcp
+      name: ContextGuard MCP
+      tools:
+        - analyze-pull-request
+        - analyze-supplied-context
+  action:
+    - key: analyze-pull-request
+      name: Analyse pull request
+      function: analyze-pr-fn
+      actionVerb: GET
+      description: >
+        Analyse one Bitbucket pull request against the Jira issues it
+        mentions and return evidence-backed delivery-risk findings.
+        Read-only. Needs Bitbucket connected in the ContextGuard page.
+      inputs:
+        workspace:
+          title: Bitbucket workspace
+          type: string
+          required: true
+          description: Bitbucket workspace slug, for example preshly90-dev
+        repository:
+          title: Repository slug
+          type: string
+          required: true
+          description: Bitbucket repository slug, for example contextguard-demo
+        pullRequestId:
+          title: Pull request number
+          type: integer
+          required: true
+          description: Numeric pull request id within the repository
+        acceptanceCriteria:
+          title: Acceptance criteria
+          type: string
+          required: false
+          description: Optional acceptance criteria text to check for term coverage.
+            When omitted, criteria are derived from the linked Jira issue
+            descriptions
+        criticalPaths:
+          title: Critical paths
+          type: string
+          required: false
+          description: Optional comma-separated sensitive path prefixes or globs, for
+            example src/auth, db/migrations/**. Defaults to common sensitive
+            paths (auth, session, payments, billing, migrations) when omitted
+    - key: analyze-supplied-context
+      name: Analyse supplied context
+      function: analyze-supplied-fn
+      actionVerb: GET
+      description: >
+        Analyse supplied pull-request context (title, description, branch,
+        changed files) against the live Jira issues it mentions.
+        Read-only, no Bitbucket access needed.
+      inputs:
+        title:
+          title: Pull request title
+          type: string
+          required: true
+          description: Pull request title, ideally including the Jira issue key
+        description:
+          title: Description
+          type: string
+          required: false
+          description: Pull request description text
+        sourceBranch:
+          title: Source branch
+          type: string
+          required: false
+          description: Source branch name, for example feature/ABC-123-reset
+        changedFiles:
+          title: Changed files
+          type: string
+          required: false
+          description: Optional comma-separated changed file paths
+        acceptanceCriteria:
+          title: Acceptance criteria
+          type: string
+          required: false
+          description: Optional acceptance criteria text to check for term coverage.
+            When omitted, criteria are derived from the linked Jira issue
+            descriptions
+        criticalPaths:
+          title: Critical paths
+          type: string
+          required: false
+          description: Optional comma-separated sensitive path prefixes or globs.
+            Defaults to common sensitive paths when omitted
+  function:
+    - key: resolver
+      handler: backend/index.handler
+      providers:
+        auth:
+          - bitbucket
+    - key: resolver-2
+      handler: backend/index.handler
+      providers:
+        auth:
+          - bitbucket
+    - key: analyze-pr-fn
+      handler: backend/index.analyzePullRequestAction
+      providers:
+        auth:
+          - bitbucket
+    - key: analyze-supplied-fn
+      handler: backend/index.analyzeSuppliedContextAction
+resources:
+  - key: main-ui-kit
+    path: src/frontend/main-ui-kit
+    entry:
+      entry: jira-global-page.jsx
+      entry-2: jira-issue-panel.jsx
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+  external:
+    fetch:
+      backend:
+        - address: https://api.bitbucket.org
+        - address: https://bitbucket.org
+# DRAFT Bitbucket external OAuth provider. See docs/bitbucket-oauth-spike.md
+# before deploying: an OAuth consumer must be created in the Bitbucket
+# workspace (callback https://id.atlassian.com/outboundAuth/finish,
+# permissions account + pullrequest), clientId below replaced with the
+# consumer key, and the secret set per environment with
+# `forge providers configure bitbucket --read-oauth-client-secret`.
+# The secret must never be committed.
+#
+# scopes are deliberately omitted: Bitbucket defines scopes on the OAuth
+# consumer and does not support the scope parameter on grant requests,
+# and Forge provider scopes cannot be removed once set (removing one
+# means a new provider key). The spike verifies whether omitting them
+# works end to end before anything sticky is declared.
+providers:
+  auth:
+    - key: bitbucket
+      name: Bitbucket
+      type: oauth2
+      clientId: WA7tTSule4sVTq1owEHUFkHwwxDTjSNS
+      remotes:
+        - bitbucket-api
+      bearerMethod: authorization-header
+      actions:
+        authorization:
+          remote: bitbucket-auth
+          path: /site/oauth2/authorize
+        exchange:
+          remote: bitbucket-auth
+          path: /site/oauth2/access_token
+          useBasicAuth: true
+        refreshToken:
+          remote: bitbucket-auth
+          path: /site/oauth2/access_token
+          useBasicAuth: true
+        retrieveProfile:
+          remote: bitbucket-api
+          path: /2.0/user
+          resolvers:
+            id: uuid
+            displayName: display_name
+remotes:
+  - key: bitbucket-api
+    baseUrl: https://api.bitbucket.org
+  - key: bitbucket-auth
+    baseUrl: https://bitbucket.org
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  rovo:
+    tag: ctxguard
+    description: Check pull requests against linked Jira issues for delivery risk
+    keywords:
+      - pull-request
+      - jira
+      - delivery-risk
+  id: ari:cloud:ecosystem::app/3052775c-f3df-42c7-90cc-fff838b50af0
