@@ -328,3 +328,36 @@ reads and the new Jira actions still needs that deployment plus admin
 scope grants. Statuses above this addendum that say MCP unverified,
 R-02 or R-05 undemonstrated, or no fresh-site install are stale: all
 three were proven live on 13 December 2026.
+
+
+## Addendum, 13 December 2026: final gaps build
+
+Closed in code and unit tested, tests 114 of 114, live verification
+checklist in docs/TEST_PLAN.md. Implemented versus live-verified is
+kept separate; nothing below is claimed live until the browser
+checklist runs against the deployed build.
+
+- Rovo direct Bitbucket read investigated against Atlassian docs.
+  Manifest and code already match the documented shape. Forge
+  environments isolate outbound auth, so consent must exist in the
+  same environment as the agent. The not-connected result now names
+  the environment and explains this. See docs/rovo-bitbucket-auth.md.
+  Not claimed working without a same-environment live run.
+- External MCP route prepared: exact admin toggle steps, OAuth
+  consent flow, client configuration, and scripts/mcp-probe.mjs
+  --external with an authenticated mode. Probe layers one and two
+  pass live. External invocation not run, not claimed.
+- Workspace and repository selectors from live Bitbucket lists, with
+  session recent selections and manual entry kept.
+- Pagination beyond first page for commits and diffstat, ten pages
+  each, with honest truncation warnings. Pagination links followed
+  only on api.bitbucket.org.
+- HTTP 429 handling: one bounded retry honouring Retry-After, then
+  plain retry messaging on Jira, Bitbucket and Confluence paths.
+- Editable follow-up preview: summary, description, project and type
+  editable before confirmation.
+- Audit log of confirmed actions in Forge storage, latest 50,
+  shown on the dashboard. PRIVACY.md updated.
+- requireWorkItem setting in the dashboard and both action inputs.
+- LICENSE and spec docs: PRODUCT_SPEC, SECURITY, TEST_PLAN,
+  DEMO_SCRIPT. ARCHITECTURE already existed.

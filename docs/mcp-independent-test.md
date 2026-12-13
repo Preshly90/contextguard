@@ -58,22 +58,51 @@ Connected apps, not the built-in ContextGuard agent:
    repository contextguard-demo?" Success: blockers answered from the
    report, or the honest Bitbucket-not-connected answer.
 
-Route B, external MCP client. Strongest proof, needs an admin toggle:
+Route B, external MCP client. Strongest proof, needs an admin toggle.
+Rovo MCP is Preview but fully supported. External exposure is
+disabled by default and is set per app installation, per site, by an
+organisation admin. MCP calls consume Rovo credits from the
+organisation pool. Sources:
+https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-mcp/
+https://support.atlassian.com/organization-administration/docs/configure-tools-for-an-external-mcp-server/
 
-1. admin.atlassian.com, Apps, Sites, the demo site, Connected apps,
-   ContextGuard. Turn on both tools for external exposure. External
-   exposure is disabled by default.
-2. Add the remote server to an MCP client, for example Claude Code:
+1. admin.atlassian.com, select the organisation, then Apps, Sites,
+   the site, Connected apps, ContextGuard.
+2. View app details, Tools tab. Enable both tools:
+   analyze-pull-request and analyze-supplied-context.
+3. Add the remote server to an MCP client, for example Claude Code:
    `claude mcp add --transport http contextguard https://mcp.atlassian.com/forge/3052775c-f3df-42c7-90cc-fff838b50af0`
-   then authenticate and approve the OAuth consent, selecting the
-   demo site.
-3. List tools. Success: `analyze-pull-request` and
+   then run /mcp to connect. Generic remote HTTP clients take
+   {"mcpServers": {"contextguard": {"type": "http", "url":
+   "https://mcp.atlassian.com/forge/3052775c-f3df-42c7-90cc-fff838b50af0"}}}.
+   No static auth header: the client discovers OAuth from the
+   endpoint.
+4. Approve the OAuth 2.1 consent, selecting the site where exposure
+   is enabled. Tools then run as the invoking user on that site.
+5. List tools. Success: `analyze-pull-request` and
    `analyze-supplied-context` with descriptions and input schemas.
-4. Invoke `analyze-supplied-context` with the CG-3 title and branch
+6. Invoke `analyze-supplied-context` with the CG-3 title and branch
    above. Success: investigation report naming CG-3 and rule R-01.
-5. Invoke `analyze-pull-request` for preshly90-dev/contextguard-demo
+   This is the cleanest first external proof because it needs no
+   Bitbucket provider credentials.
+7. Invoke `analyze-pull-request` for preshly90-dev/contextguard-demo
    pull request 3. A Bitbucket-not-connected answer still proves MCP
-   invocation; a full report proves the Bitbucket path too.
+   invocation; a full report proves the Bitbucket path too. Consent
+   must exist in the same Forge environment; see
+   docs/rovo-bitbucket-auth.md.
+
+Probe script: `node scripts/mcp-probe.mjs --external` prints these
+steps and the client configuration. With an OAuth access token from
+the consent flow in MCP_ACCESS_TOKEN it also runs authenticated
+initialize, tools/list and a supplied-context tools/call, failing
+loudly if either tool is missing. The token is never printed.
+Without a token it states plainly that authenticated external
+invocation was not run.
+
+Caveat: for reliable asUser execution from a third-party client the
+user needs an app consent entry in their Atlassian Connected apps;
+Atlassian documents this as a known issue. Source:
+https://developer.atlassian.com/platform/forge/read-jira-issues-with-a-rovo-mcp-tool/
 
 ## What still needs live verification after deployment
 

@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import {
   Button,
+  Checkbox,
   Heading,
   Inline,
   Label,
   LinkButton,
   Lozenge,
   SectionMessage,
+  Select,
   Stack,
   Text,
   TextArea,
@@ -533,6 +535,11 @@ function IntelligenceSummary({ sessionResults, defaultProjectKey, staleDays }) {
 
 function FollowUp({ result, defaultProjectKey, onDecision }) {
   const [projectKey, setProjectKey] = useState(defaultProjectKey || '');
+  const [issueType, setIssueType] = useState('Task');
+  const [summary, setSummary] = useState('');
+  const [description, setDescription] = useState('');
+  const [previewLoaded, setPreviewLoaded] = useState(false);
+  const [previewBusy, setPreviewBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState(null);
@@ -633,6 +640,9 @@ function FollowUp({ result, defaultProjectKey, onDecision }) {
     try {
       const response = await invoke('createFollowUp', {
         projectKey,
+        issueType,
+        summary,
+        description,
         pullRequestTitle: result.pullRequest.title,
         pullRequestUrl: result.pullRequest.url,
         findings: result.findings,
@@ -653,6 +663,29 @@ function FollowUp({ result, defaultProjectKey, onDecision }) {
     }
   };
 
+  const loadPreview = async () => {
+    if (previewBusy) return;
+    setPreviewBusy(true);
+    setError(null);
+    try {
+      const draft = await invoke('previewFollowUp', {
+        projectKey,
+        issueType,
+        pullRequestTitle: result.pullRequest.title,
+        pullRequestUrl: result.pullRequest.url,
+        findings: result.findings,
+      });
+      setSummary(draft.summary || '');
+      setDescription(draft.description || '');
+      setIssueType(draft.issueType || 'Task');
+      setPreviewLoaded(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Preview failed.');
+    } finally {
+      setPreviewBusy(false);
+    }
+  };
+
   return (
     <Stack space="space.100">
       <Heading size="small">Follow-up issue</Heading>
@@ -663,15 +696,52 @@ function FollowUp({ result, defaultProjectKey, onDecision }) {
         isDisabled={creating}
         onChange={(event) => setProjectKey(event.target.value)}
       />
+      {!previewLoaded ? (
+        <Button isDisabled={previewBusy} onClick={loadPreview}>
+          {previewBusy ? 'Preparing preview…' : 'Preview and edit follow-up'}
+        </Button>
+      ) : (
+        <>
+          <Text>
+            Review and edit the follow-up before confirming. Nothing is
+            created until you confirm.
+          </Text>
+          <Label labelFor="follow-up-summary">Summary</Label>
+          <Textfield
+            id="follow-up-summary"
+            value={summary}
+            isDisabled={creating}
+            onChange={(event) => setSummary(event.target.value)}
+          />
+          <Label labelFor="follow-up-description">Description</Label>
+          <TextArea
+            id="follow-up-description"
+            value={description}
+            isDisabled={creating}
+            onChange={(event) => setDescription(event.target.value)}
+          />
+          <Label labelFor="follow-up-type">Issue type</Label>
+          <Textfield
+            id="follow-up-type"
+            value={issueType}
+            isDisabled={creating}
+            onChange={(event) => setIssueType(event.target.value)}
+          />
+        </>
+      )}
       {!confirming ? (
-        <Button onClick={() => setConfirming(true)}>
+        <Button
+          isDisabled={!previewLoaded}
+          onClick={() => setConfirming(true)}
+        >
           Create follow-up issue from findings
         </Button>
       ) : (
         <>
           <Text>
-            Create one Jira issue in {projectKey || '(no project)'} listing{' '}
-            {result.findings.length} finding(s)? This runs as you.
+            Create one Jira issue in {projectKey || '(no project)'} titled
+            “{summary}”, listing {result.findings.length} finding(s)?
+            This runs as you.
           </Text>
           <Button appearance="primary" isDisabled={creating} onClick={create}>
             {creating ? 'Creating…' : 'Confirm creation'}
@@ -681,6 +751,57 @@ function FollowUp({ result, defaultProjectKey, onDecision }) {
           </Button>
         </>
       )}
+      {error ? (
+        <SectionMessage appearance="error">
+          <Text>{error}</Text>
+        </SectionMessage>
+      ) : null}
+    </Stack>
+  );
+}
+
+/**
+ * Audit log of confirmed actions, stored in Forge storage.
+ * Latest entries first. Read-only display.
+ */
+function AuditLog() {
+  const [entries, setEntries] = useState(null);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const load = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await invoke('getAuditLog', {});
+      setEntries(response.entries || []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Audit log failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Stack space="space.100">
+      <Heading size="small">Confirmed action audit log</Heading>
+      <Text>
+        Every action a human confirms here is recorded with its time,
+        issue keys and finding ids. Latest 50 entries are kept.
+      </Text>
+      <Button isDisabled={busy} onClick={load}>
+        {busy ? 'Loading…' : 'Load audit log'}
+      </Button>
+      {entries !== null && entries.length === 0 ? (
+        <Text>No confirmed actions have been recorded yet.</Text>
+      ) : null}
+      {(entries || []).map((entry) => (
+        <Text key={entry.id}>
+          {entry.at} [{entry.action}] {entry.outcome}
+          {entry.findingIds && entry.findingIds.length > 0
+            ? ` Findings: ${entry.findingIds.join(', ')}.`
+            : ''}
+        </Text>
+      ))}
       {error ? (
         <SectionMessage appearance="error">
           <Text>{error}</Text>
@@ -700,6 +821,10 @@ export function ContextGuardApp({ mode }) {
   const [description, setDescription] = useState('');
   const [sourceBranch, setSourceBranch] = useState('');
   const [staleDays, setStaleDays] = useState('14');
+  const [requireWorkItem, setRequireWorkItem] = useState(true);
+  const [workspaces, setWorkspaces] = useState([]);
+  const [repositories, setRepositories] = useState([]);
+  const [recentSelections, setRecentSelections] = useState([]);
   const [result, setResult] = useState(null);
   const [sessionResults, setSessionResults] = useState([]);
   const [decisions, setDecisions] = useState([]);
@@ -718,6 +843,22 @@ export function ContextGuardApp({ mode }) {
   }, []);
 
   useEffect(() => {
+    if (!status || !status.bitbucketConnected) return;
+    invoke('listBitbucketWorkspaces', {})
+      .then((response) => setWorkspaces(response.workspaces || []))
+      .catch(() => setWorkspaces([]));
+  }, [status]);
+
+  const chooseWorkspace = (slug) => {
+    setWorkspace(slug);
+    setRepositories([]);
+    if (!slug) return;
+    invoke('listBitbucketRepositories', { workspace: slug })
+      .then((response) => setRepositories(response.repositories || []))
+      .catch(() => setRepositories([]));
+  };
+
+  useEffect(() => {
     // Issue panel: prefill the supplied-context path with this issue so
     // the panel does real work even before Bitbucket is connected.
     if (mode === 'panel' && issueKey && !title) {
@@ -734,6 +875,22 @@ export function ContextGuardApp({ mode }) {
       if (response && response.status === 'ok') {
         // Session-only dashboard counts. Snapshots are stored server-side.
         setSessionResults((prev) => [...prev, response]);
+        if (name === 'analyzePullRequest' && payload.workspace) {
+          const entry = {
+            workspace: payload.workspace,
+            repository: payload.repository,
+          };
+          setRecentSelections((prev) =>
+            [
+              entry,
+              ...prev.filter(
+                (item) =>
+                  item.workspace !== entry.workspace ||
+                  item.repository !== entry.repository,
+              ),
+            ].slice(0, 5),
+          );
+        }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something failed.');
@@ -783,8 +940,78 @@ export function ContextGuardApp({ mode }) {
         A linked issue not updated within this many days is flagged as
         stale. Leave at 14 for the default, or clear it to use the default.
       </Text>
+      <Checkbox
+        label="Require a linked work item (rule R-03)"
+        isChecked={requireWorkItem}
+        onChange={(event) =>
+          setRequireWorkItem(event.target.checked)
+        }
+      />
+      <Text>
+        When this is on, a pull request with no linked Jira issue is
+        flagged. Turn it off if your team does not require a work item
+        on every change.
+      </Text>
 
       <Heading size="small">Analyse a Bitbucket pull request</Heading>
+      {recentSelections.length > 0 ? (
+        <Stack space="space.050">
+          <Text>Recent selections this session:</Text>
+          {recentSelections.map((entry) => (
+            <Button
+              key={`${entry.workspace}/${entry.repository}`}
+              onClick={() => {
+                chooseWorkspace(entry.workspace);
+                setRepository(entry.repository);
+              }}
+            >
+              {entry.workspace}/{entry.repository}
+            </Button>
+          ))}
+        </Stack>
+      ) : null}
+      {workspaces.length > 0 ? (
+        <>
+          <Label labelFor="workspace-select">Workspace selector</Label>
+          <Select
+            inputId="workspace-select"
+            placeholder="Choose a workspace"
+            options={workspaces.map((entry) => ({
+              label: entry.name,
+              value: entry.slug,
+            }))}
+            value={
+              workspace
+                ? { label: workspace, value: workspace }
+                : null
+            }
+            onChange={(option) =>
+              chooseWorkspace(option ? option.value : '')
+            }
+          />
+        </>
+      ) : null}
+      {repositories.length > 0 ? (
+        <>
+          <Label labelFor="repository-select">Repository selector</Label>
+          <Select
+            inputId="repository-select"
+            placeholder="Choose a repository"
+            options={repositories.map((entry) => ({
+              label: entry.name,
+              value: entry.slug,
+            }))}
+            value={
+              repository
+                ? { label: repository, value: repository }
+                : null
+            }
+            onChange={(option) =>
+              setRepository(option ? option.value : '')
+            }
+          />
+        </>
+      ) : null}
       <Label labelFor="workspace">Workspace</Label>
       <Textfield
         id="workspace"
@@ -812,6 +1039,7 @@ export function ContextGuardApp({ mode }) {
             repository,
             pullRequestId: Number(pullRequestId),
             staleDays: staleDaysValue,
+            requireWorkItem,
           })
         }
       >
@@ -845,6 +1073,7 @@ export function ContextGuardApp({ mode }) {
             description,
             sourceBranch,
             staleDays: staleDaysValue,
+            requireWorkItem,
           })
         }
       >
@@ -873,6 +1102,7 @@ export function ContextGuardApp({ mode }) {
           setDecisions((prev) => [...prev, decision])
         }
       />
+      {mode === 'global' ? <AuditLog /> : null}
       {mode === 'global' ? (
         <IntelligenceSummary
           sessionResults={sessionResults}

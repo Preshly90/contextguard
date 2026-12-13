@@ -54,9 +54,14 @@ import {
   browseIssueUrl,
   fetchProjectIntelligence,
   linkFollowUpToIssues,
+  listAuditLog,
+  listBitbucketRepositories,
+  listBitbucketWorkspaces,
   normaliseJiraIssue,
   parseCriticalPaths,
+  parseRequireWorkItem,
   parseStaleDays,
+  recordAuditEntry,
   summariseResult,
   transitionIssueToInProgress,
   type AnalysisPorts,
@@ -118,11 +123,26 @@ function extractSiteUrl(payload: unknown, context: unknown): string | undefined 
 
 async function readJson(
   source: string,
-  response: { ok: boolean; status: number; text(): Promise<string> },
+  response: {
+    ok: boolean;
+    status: number;
+    text(): Promise<string>;
+    headers?: { get(name: string): string | null };
+  },
 ): Promise<RawJson> {
   const text = await response.text();
   if (!response.ok) {
-    throw new UpstreamError(source, response.status, text.slice(0, 300));
+    const retryAfter = Number(
+      response.headers?.get("retry-after") ?? "",
+    );
+    throw new UpstreamError(
+      source,
+      response.status,
+      text.slice(0, 300),
+      Number.isFinite(retryAfter) && retryAfter > 0
+        ? retryAfter
+        : undefined,
+    );
   }
   try {
     return asRecord(JSON.parse(text));
@@ -145,6 +165,15 @@ function toAdf(text: string): UnknownRecord {
 
 function bitbucket() {
   return api.asUser().withProvider(BITBUCKET_PROVIDER, BITBUCKET_API_REMOTE);
+}
+
+/** Path and query from a Bitbucket pagination next link, host checked. */
+function bitbucketPagePath(pageUrl: string): string {
+  const url = new URL(pageUrl);
+  if (url.origin !== "https://api.bitbucket.org") {
+    throw new Error("Refusing to follow a pagination link off Bitbucket.");
+  }
+  return `${url.pathname}${url.search}`;
 }
 
 function bitbucketPath(
@@ -177,18 +206,46 @@ const ports: AnalysisPorts = {
     return readJson("Bitbucket", response);
   },
 
-  async fetchPullRequestCommits(workspace, repository, pullRequestId) {
+  async fetchPullRequestCommits(
+    workspace,
+    repository,
+    pullRequestId,
+    pageUrl,
+  ) {
     const response = await bitbucket().fetch(
-      `${bitbucketPath(workspace, repository, pullRequestId, "commits")}?pagelen=50`,
+      pageUrl
+        ? bitbucketPagePath(pageUrl)
+        : `${bitbucketPath(workspace, repository, pullRequestId, "commits")}?pagelen=50`,
     );
     return readJson("Bitbucket", response);
   },
 
-  async fetchPullRequestDiffstat(workspace, repository, pullRequestId) {
+  async fetchPullRequestDiffstat(
+    workspace,
+    repository,
+    pullRequestId,
+    pageUrl,
+  ) {
     // This endpoint redirects to the repository diffstat; Forge fetch
     // follows redirects for backend fetch. Verify on the demo site.
     const response = await bitbucket().fetch(
-      `${bitbucketPath(workspace, repository, pullRequestId, "diffstat")}?pagelen=100`,
+      pageUrl
+        ? bitbucketPagePath(pageUrl)
+        : `${bitbucketPath(workspace, repository, pullRequestId, "diffstat")}?pagelen=100`,
+    );
+    return readJson("Bitbucket", response);
+  },
+
+  async fetchBitbucketWorkspaces() {
+    const response = await bitbucket().fetch(
+      "/2.0/workspaces?pagelen=50",
+    );
+    return readJson("Bitbucket", response);
+  },
+
+  async fetchBitbucketRepositories(workspace) {
+    const response = await bitbucket().fetch(
+      `/2.0/repositories/${encodeURIComponent(workspace)}?pagelen=50`,
     );
     return readJson("Bitbucket", response);
   },
@@ -312,6 +369,14 @@ const ports: AnalysisPorts = {
     await kvs.set(key, snapshot);
   },
 
+  async getAuditLog() {
+    return kvs.get("contextguard:audit-log:v1");
+  },
+
+  async setAuditLog(entries) {
+    await kvs.set("contextguard:audit-log:v1", entries);
+  },
+
   async linkJiraIssues(inwardIssueKey, outwardIssueKey, linkType) {
     const response = await api.asUser().requestJira(route`/rest/api/3/issueLink`, {
       method: "POST",
@@ -353,15 +418,44 @@ async function ensureBitbucketCredentials(
   return true;
 }
 
-const NEEDS_BITBUCKET_AUTH = {
-  status: "needs-bitbucket-authorisation",
-  summary:
-    "Bitbucket is not connected for this user yet, so the pull request " +
-    "cannot be read. Open ContextGuard from the Jira Apps menu, connect " +
-    "Bitbucket there, then ask again. Alternatively, supply the pull " +
-    "request title, description and branch and ContextGuard will check " +
-    "the linked Jira issues without Bitbucket access.",
-};
+function needsBitbucketAuth(environment?: string) {
+  return {
+    status: "needs-bitbucket-authorisation",
+    ...(environment ? { environment } : {}),
+    summary:
+      "Bitbucket is not connected for this user in this app " +
+      "environment yet, so the pull request cannot be read. Forge " +
+      "keeps a separate outbound-auth container per environment, so " +
+      "consent given on a different environment or site does not " +
+      "carry over. Open ContextGuard from the Jira Apps menu on this " +
+      "site, connect Bitbucket there, then ask again. Alternatively, " +
+      "supply the pull request title, description and branch and " +
+      "ContextGuard will check the linked Jira issues without " +
+      "Bitbucket access.",
+  };
+}
+
+/** Forge environment type from resolver/action context, when present. */
+function extractEnvironment(context: unknown): string | undefined {
+  const record = asRecord(context);
+  if (typeof record.environmentType === "string") {
+    return record.environmentType;
+  }
+  const environment = asRecord(record.environment);
+  if (typeof environment.type === "string") return environment.type;
+  if (typeof record.environmentId === "string") {
+    return record.environmentId;
+  }
+  return undefined;
+}
+
+function extractAccountId(context: unknown): string | undefined {
+  const record = asRecord(context);
+  if (typeof record.accountId === "string") return record.accountId;
+  const principal = asRecord(record.principal);
+  if (typeof principal.accountId === "string") return principal.accountId;
+  return undefined;
+}
 
 function extractCloudId(context: unknown): string | undefined {
   const record = asRecord(context);
@@ -377,6 +471,7 @@ function analysisOptions(
   cloudId?: string,
 ) {
   return {
+    requireWorkItem: parseRequireWorkItem(payload.requireWorkItem),
     acceptanceCriteria: optionalString(payload.acceptanceCriteria),
     criticalPaths: parseCriticalPaths(payload.criticalPaths),
     staleDays: parseStaleDays(payload.staleDays),
@@ -390,13 +485,14 @@ async function runPullRequestAnalysis(
   siteUrl: string | undefined,
   interactive: boolean,
   cloudId?: string,
+  environment?: string,
 ) {
   const workspace = requireString(payload.workspace, "workspace");
   const repository = requireString(payload.repository, "repository");
   const pullRequestId = requirePullRequestId(payload.pullRequestId);
 
   if (!(await ensureBitbucketCredentials(interactive))) {
-    return NEEDS_BITBUCKET_AUTH;
+    return needsBitbucketAuth(environment);
   }
   const result = await analyzeLivePullRequest(
     { workspace, repository, pullRequestId },
@@ -438,6 +534,7 @@ export async function analyzePullRequestAction(
     extractSiteUrl(payload, context),
     false,
     extractCloudId(context),
+    extractEnvironment(context),
   );
 }
 
@@ -458,10 +555,13 @@ export async function analyzeSuppliedContextAction(
 
 const resolver = new Resolver();
 
-resolver.define("getStatus", async () => {
+resolver.define("getStatus", async ({ context }) => {
   try {
     const connected = await bitbucket().hasCredentials();
-    return { bitbucketConnected: connected };
+    return {
+      bitbucketConnected: connected,
+      environment: extractEnvironment(context),
+    };
   } catch (error) {
     // Placeholder clientId / unset secret / provider not yet configured
     // all land here. Report it; do not pretend Bitbucket is connected.
@@ -486,6 +586,7 @@ resolver.define("analyzePullRequest", async ({ payload, context }) => {
     extractSiteUrl(payload, context),
     true,
     extractCloudId(context),
+    extractEnvironment(context),
   );
 });
 
@@ -539,6 +640,8 @@ resolver.define("createFollowUp", async ({ payload, context }) => {
   const request = buildFollowUpRequest({
     projectKey: requireString(record.projectKey, "projectKey"),
     issueType: optionalString(record.issueType),
+    summaryOverride: optionalString(record.summary),
+    descriptionOverride: optionalString(record.description),
     pullRequestTitle: requireString(
       record.pullRequestTitle,
       "pullRequestTitle",
@@ -558,6 +661,15 @@ resolver.define("createFollowUp", async ({ payload, context }) => {
     const created = await ports.createJiraIssue(request);
     const createdIssueKey =
       typeof created.key === "string" ? created.key : undefined;
+    await recordAuditEntry(ports, {
+      action: "create-follow-up",
+      actorAccountId: extractAccountId(context),
+      issueKeys: createdIssueKey ? [createdIssueKey] : [],
+      findingIds: request.sourceFindingIds,
+      outcome: createdIssueKey
+        ? `Follow-up issue ${createdIssueKey} created in ${request.projectKey}.`
+        : `Follow-up issue created in ${request.projectKey}.`,
+    });
     return {
       createdIssueKey,
       createdIssueUrl: createdIssueKey
@@ -579,6 +691,64 @@ resolver.define("createFollowUp", async ({ payload, context }) => {
  * requires the literal userConfirmed flag set by an explicit confirm
  * step in the dashboard, and runs as the user.
  */
+resolver.define("previewFollowUp", async ({ payload }) => {
+  const record = asRecord(payload);
+  const findings = (Array.isArray(record.findings) ? record.findings : [])
+    .map((finding) => asRecord(finding))
+    .filter(
+      (finding) =>
+        typeof finding.id === "string" &&
+        typeof finding.summary === "string" &&
+        typeof finding.recommendation === "string",
+    )
+    .slice(0, 20) as unknown as RiskFinding[];
+  if (findings.length === 0) {
+    throw new Error("No findings were supplied for the follow-up preview.");
+  }
+  // Preview only: nothing is created and no confirmation is implied.
+  const draft = buildFollowUpRequest({
+    projectKey: optionalString(record.projectKey) ?? "",
+    issueType: optionalString(record.issueType),
+    pullRequestTitle: requireString(
+      record.pullRequestTitle,
+      "pullRequestTitle",
+    ),
+    pullRequestUrl: optionalString(record.pullRequestUrl),
+    findings,
+    userConfirmed: true,
+  });
+  return {
+    summary: draft.summary,
+    description: draft.description,
+    issueType: draft.issueType,
+    sourceFindingIds: draft.sourceFindingIds,
+  };
+});
+
+resolver.define("listBitbucketWorkspaces", async () => {
+  if (!(await ensureBitbucketCredentials(false))) {
+    return { workspaces: [], needsAuthorisation: true };
+  }
+  return { workspaces: await listBitbucketWorkspaces(ports) };
+});
+
+resolver.define("listBitbucketRepositories", async ({ payload }) => {
+  if (!(await ensureBitbucketCredentials(false))) {
+    return { repositories: [], needsAuthorisation: true };
+  }
+  const workspace = requireString(
+    asRecord(payload).workspace,
+    "workspace",
+  );
+  return {
+    repositories: await listBitbucketRepositories(workspace, ports),
+  };
+});
+
+resolver.define("getAuditLog", async () => {
+  return { entries: await listAuditLog(ports) };
+});
+
 resolver.define("getProjectIntelligence", async ({ payload, context }) => {
   const record = asRecord(payload);
   const siteUrl = extractSiteUrl(payload, context);
@@ -592,7 +762,7 @@ resolver.define("getProjectIntelligence", async ({ payload, context }) => {
   );
 });
 
-resolver.define("addFindingsComment", async ({ payload }) => {
+resolver.define("addFindingsComment", async ({ payload, context }) => {
   const record = asRecord(payload);
   if (record.userConfirmed !== true) {
     throw new Error(
@@ -607,9 +777,10 @@ resolver.define("addFindingsComment", async ({ payload }) => {
         typeof finding.recommendation === "string",
     )
     .slice(0, 20) as unknown as RiskFinding[];
-  return addFindingsComment(
+  const issueKey = requireString(record.issueKey, "issueKey");
+  const result = await addFindingsComment(
     {
-      issueKey: requireString(record.issueKey, "issueKey"),
+      issueKey,
       pullRequestTitle: requireString(
         record.pullRequestTitle,
         "pullRequestTitle",
@@ -620,34 +791,51 @@ resolver.define("addFindingsComment", async ({ payload }) => {
     },
     ports,
   );
+  await recordAuditEntry(ports, {
+    action: "comment-findings",
+    actorAccountId: extractAccountId(context),
+    issueKeys: [issueKey],
+    findingIds: findings.map((finding) => finding.id),
+    outcome: `Findings comment added to ${issueKey}.`,
+  });
+  return result;
 });
 
-resolver.define("transitionLinkedIssue", async ({ payload }) => {
+resolver.define("transitionLinkedIssue", async ({ payload, context }) => {
   const record = asRecord(payload);
   if (record.userConfirmed !== true) {
     throw new Error(
       "This action requires explicit human confirmation in the UI.",
     );
   }
-  return transitionIssueToInProgress(
-    {
-      issueKey: requireString(record.issueKey, "issueKey"),
-      userConfirmed: true,
-    },
+  const issueKey = requireString(record.issueKey, "issueKey");
+  const result = await transitionIssueToInProgress(
+    { issueKey, userConfirmed: true },
     ports,
   );
+  await recordAuditEntry(ports, {
+    action: "transition-issue",
+    actorAccountId: extractAccountId(context),
+    issueKeys: [issueKey],
+    findingIds: [],
+    outcome:
+      `${issueKey} moved to ${result.transition.toStatus} ` +
+      `(${result.transition.name}).`,
+  });
+  return result;
 });
 
-resolver.define("linkFollowUp", async ({ payload }) => {
+resolver.define("linkFollowUp", async ({ payload, context }) => {
   const record = asRecord(payload);
   if (record.userConfirmed !== true) {
     throw new Error(
       "This action requires explicit human confirmation in the UI.",
     );
   }
-  return linkFollowUpToIssues(
+  const followUpKey = requireString(record.followUpKey, "followUpKey");
+  const result = await linkFollowUpToIssues(
     {
-      followUpKey: requireString(record.followUpKey, "followUpKey"),
+      followUpKey,
       issueKeys: Array.isArray(record.issueKeys)
         ? record.issueKeys.filter(
             (key): key is string => typeof key === "string",
@@ -657,6 +845,15 @@ resolver.define("linkFollowUp", async ({ payload }) => {
     },
     ports,
   );
+  await recordAuditEntry(ports, {
+    action: "link-follow-up",
+    actorAccountId: extractAccountId(context),
+    issueKeys: [followUpKey, ...result.linkedIssueKeys],
+    findingIds: [],
+    outcome:
+      `${followUpKey} linked to ${result.linkedIssueKeys.join(", ")}.`,
+  });
+  return result;
 });
 
 export const handler = resolver.getDefinitions() as (...args: unknown[]) => Promise<unknown>;

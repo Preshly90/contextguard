@@ -45,13 +45,17 @@ description when the caller does not supply them.
 
 ## Surfaces
 
-- ContextGuard dashboard, the Jira global page. Analyse a live
-  Bitbucket pull request by workspace, repository and number, or run a
+- ContextGuard dashboard, the Jira global page. Pick a workspace and
+  repository from the selectors, reuse a recent selection, or type
+  them, then enter a pull request number. Or run a
   supplied-context check by pasting the pull request title, description
   and branch. Results show findings with evidence, related Confluence
   knowledge, connected context, and confirmed Jira actions. An
   engineering intelligence summary shows session counts and a live
-  project summary.
+  project summary. Settings include the stale window and whether a
+  linked work item is required. Commits and changed files are read
+  across pages with honest truncation warnings, and rate limits get
+  one retry then plain retry guidance.
 - Jira issue panel. The same checks from inside an issue, with the
   issue key prefilled.
 - Rovo agent. Ask in chat and the agent runs the same analysis actions,
@@ -104,10 +108,11 @@ graph relationships were actually read. See docs/teamwork-graph.md.
 
 Jira writes are deliberately not agent or MCP actions. From the
 dashboard, after a human reviews the findings and confirms each step,
-ContextGuard can create a follow-up issue, comment the findings on a
-linked issue, move a linked issue to an in-progress status, and link
-the follow-up to the original issue. An agent cannot write by
-claiming confirmation.
+ContextGuard can create a follow-up issue from an editable preview,
+comment the findings on a linked issue, move a linked issue to an
+in-progress status, and link the follow-up to the original issue. An
+agent cannot write by claiming confirmation. Every confirmed action
+is recorded in an audit log on the dashboard, latest 50 entries.
 
 ## Bitbucket access
 
@@ -117,9 +122,9 @@ commit messages and the list of changed files. It does not read file
 contents. The supplied-context check needs no Bitbucket connection and
 checks pasted context against live Jira.
 
-See PRIVACY.md for what the app reads, writes and stores. It stores
-no personal data. The only stored data is the minimal per-pull-request
-analysis snapshot used for change detection.
+See PRIVACY.md for what the app reads, writes and stores. Stored
+data is the minimal per-pull-request analysis snapshot used for
+change detection and the confirmed-action audit log.
 
 ## Sample data
 
@@ -170,12 +175,19 @@ never committed to this repository.
 
 ## Limitations
 
-- In Rovo chat, the direct Bitbucket read depends on the connection
-  being available to the agent action. When it is not, the agent says
-  so and offers the supplied-context check, which works.
+- In Rovo chat, the direct Bitbucket read depends on consent in the
+  same Forge environment as the agent. Forge keeps a separate
+  outbound-auth container per environment, so consent on development
+  does not carry to production or the reverse. When consent is
+  missing in that environment, the agent says so and offers the
+  supplied-context check, which works. See
+  docs/rovo-bitbucket-auth.md.
 - The MCP tools are verified in Atlassian Studio Connected apps and
-  were invoked from a published test agent. External third-party MCP
-  client use has not been run.
+  were invoked from a published test agent. The external client route
+  is prepared end to end, admin toggle steps, OAuth consent and a
+  probe script with an authenticated mode, but external third-party
+  invocation has not been run and is not claimed. See
+  docs/mcp-independent-test.md.
 - Confluence knowledge search, the engineering intelligence summary
   and the confirmed comment action are verified live on the demo
   site. Teamwork Graph reads are also verified live: relationships
@@ -189,7 +201,7 @@ never committed to this repository.
   Confidence Engine are deployed to development and production and
   verified live on the demo site. Change detection was proven
   across two analyses of the same pull request with a blocked label
-  added between them. Tests pass 100 of 100.
+  added between them. Tests pass 114 of 114.
 - R-04 is a term-matching suggestion. It prompts a reviewer to check
   coverage. It is not proof that acceptance criteria are unmet.
 - R-02 and R-05 depend on Jira issue state, so they only fire when a

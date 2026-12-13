@@ -62,18 +62,24 @@ export interface AnalysisPorts {
     repository: string,
     pullRequestId: number,
   ): Promise<RawJson>;
-  /** GET the commits on a pull request (first page is enough). */
+  /** GET one page of commits. pageUrl is the previous page's next link. */
   fetchPullRequestCommits(
     workspace: string,
     repository: string,
     pullRequestId: number,
+    pageUrl?: string,
   ): Promise<RawJson>;
-  /** GET the diffstat for a pull request (changed files). */
+  /** GET one page of diffstat. pageUrl is the previous page's next link. */
   fetchPullRequestDiffstat(
     workspace: string,
     repository: string,
     pullRequestId: number,
+    pageUrl?: string,
   ): Promise<RawJson>;
+  /** List Bitbucket workspaces the user can access. Optional. */
+  fetchBitbucketWorkspaces?(): Promise<RawJson>;
+  /** List repositories in one Bitbucket workspace. Optional. */
+  fetchBitbucketRepositories?(workspace: string): Promise<RawJson>;
   /** Create a Jira issue. Only ever called after human confirmation. */
   createJiraIssue(request: CreateFollowUpRequest): Promise<RawJson>;
   /** Search Confluence with CQL. Optional: older hosts may omit it. */
@@ -109,17 +115,83 @@ export interface AnalysisPorts {
   getSnapshot?(key: string): Promise<unknown>;
   /** Store the latest analysis snapshot, overwriting the previous. */
   setSnapshot?(key: string, snapshot: AnalysisSnapshot): Promise<void>;
+  /** Read the confirmed-action audit log. Optional. */
+  getAuditLog?(): Promise<unknown>;
+  /** Store the bounded confirmed-action audit log. Optional. */
+  setAuditLog?(entries: AuditEntry[]): Promise<void>;
 }
 
 /** Error carrying an HTTP status from an upstream Atlassian API. */
 export class UpstreamError extends Error {
   readonly status: number;
+  readonly retryAfterSeconds?: number;
 
-  constructor(source: string, status: number, detail: string) {
+  constructor(
+    source: string,
+    status: number,
+    detail: string,
+    retryAfterSeconds?: number,
+  ) {
     super(`${source} returned ${status}: ${detail}`);
     this.name = "UpstreamError";
     this.status = status;
+    if (retryAfterSeconds !== undefined) {
+      this.retryAfterSeconds = retryAfterSeconds;
+    }
   }
+}
+
+/** True when an upstream error is an HTTP 429 rate limit. */
+export function isRateLimited(error: unknown): boolean {
+  return error instanceof UpstreamError && error.status === 429;
+}
+
+/** Plain retry guidance for a rate-limited upstream call. */
+export function rateLimitMessage(source: string, error: unknown): string {
+  const retryAfter =
+    error instanceof UpstreamError ? error.retryAfterSeconds : undefined;
+  return (
+    `${source} rate limit reached (HTTP 429). ` +
+    (retryAfter
+      ? `Wait about ${retryAfter} second(s), then run the check again. `
+      : "Wait a short while, then run the check again. ") +
+    "No findings were invented from the missing data."
+  );
+}
+
+/**
+ * Run one upstream call, retrying once after a 429.
+ *
+ * The delay is bounded and short: honour Retry-After up to five
+ * seconds, otherwise wait 300 ms. A second 429 is surfaced to the
+ * caller, which reports the retry guidance instead of guessing.
+ */
+export async function withRateLimitRetry<T>(
+  call: () => Promise<T>,
+  delayMs?: number,
+): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    if (!isRateLimited(error)) throw error;
+    const retryAfter =
+      error instanceof UpstreamError ? error.retryAfterSeconds : undefined;
+    const wait =
+      delayMs ??
+      Math.min(Math.max((retryAfter ?? 0) * 1000, 300), 5000);
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    return call();
+  }
+}
+
+/**
+ * Parse the require-work-item setting (rule R-03) from UI/agent input.
+ * Accepts a boolean or the strings "true"/"false". Anything else keeps
+ * the default: a work item is required.
+ */
+export function parseRequireWorkItem(raw: unknown): boolean {
+  if (raw === false || raw === "false") return false;
+  return true;
 }
 
 function asRecord(value: unknown): RawJson {
@@ -558,9 +630,19 @@ async function fetchLinkedIssues(
   const warnings: string[] = [];
   for (const key of keys) {
     try {
-      const body = await ports.fetchJiraIssue(key);
+      const body = await withRateLimitRetry(() =>
+        ports.fetchJiraIssue(key),
+      );
       issues.push(normaliseJiraIssue(body, siteUrl));
     } catch (error) {
+      if (isRateLimited(error)) {
+        warnings.push(
+          `Could not read Jira issue ${key}. ` +
+            rateLimitMessage("Jira", error) +
+            ` Findings below do not cover ${key}.`,
+        );
+        continue;
+      }
       const status =
         error instanceof UpstreamError ? ` (HTTP ${error.status})` : "";
       warnings.push(
@@ -713,7 +795,9 @@ async function retrieveKnowledge(
     };
   }
   try {
-    const body = await ports.searchConfluence(buildConfluenceCql(terms));
+    const body = await withRateLimitRetry(() =>
+      ports.searchConfluence!(buildConfluenceCql(terms)),
+    );
     const knowledge = normaliseConfluenceSearch(body, options.siteUrl, terms);
     return knowledge.length > 0
       ? {
@@ -728,6 +812,13 @@ async function retrieveKnowledge(
             "No related Confluence pages were found for this change.",
         };
   } catch (error) {
+    if (isRateLimited(error)) {
+      return {
+        knowledge: [],
+        knowledgeStatus: "unavailable",
+        knowledgeMessage: rateLimitMessage("Confluence", error),
+      };
+    }
     const status =
       error instanceof UpstreamError ? ` (HTTP ${error.status})` : "";
     return {
@@ -1387,44 +1478,125 @@ async function runAnalysis(
  * The pull request fetch itself is fatal (nothing to analyse without it);
  * commits and diffstat are best-effort and degrade to warnings.
  */
+/** Pages followed per collection before truncation is reported. */
+export const MAX_PAGES = 10;
+
+export interface PagedOutcome {
+  body: RawJson;
+  pages: number;
+  truncated: boolean;
+}
+
+/**
+ * Follow Bitbucket pagination (`next` links) and merge `values`.
+ *
+ * Bounded at MAX_PAGES pages. When more pages remain, truncated is
+ * true so the caller can warn honestly instead of silently analysing
+ * a partial commit or file list. Each page call gets one 429 retry.
+ */
+export async function collectPagedValues(
+  fetchPage: (pageUrl?: string) => Promise<RawJson>,
+  maxPages: number = MAX_PAGES,
+): Promise<PagedOutcome> {
+  const values: unknown[] = [];
+  let pageUrl: string | undefined;
+  let pages = 0;
+  let truncated = false;
+  let lastBody: RawJson = {};
+  while (pages < maxPages) {
+    const body = await withRateLimitRetry(() => fetchPage(pageUrl));
+    lastBody = body;
+    pages += 1;
+    values.push(...asArray(body.values));
+    const next = asString(body.next);
+    if (!next) break;
+    if (pages >= maxPages) {
+      truncated = true;
+      break;
+    }
+    pageUrl = next;
+  }
+  const size = typeof lastBody.size === "number" ? lastBody.size : undefined;
+  if (size !== undefined && size > values.length) truncated = true;
+  return {
+    body: { ...lastBody, values, ...(size !== undefined ? { size } : {}) },
+    pages,
+    truncated,
+  };
+}
+
 export async function analyzeLivePullRequest(
   input: { workspace: string; repository: string; pullRequestId: number },
   ports: AnalysisPorts,
   options: AnalysisOptions = {},
 ): Promise<AnalysisResult> {
   const { workspace, repository, pullRequestId } = input;
-  const body = await ports.fetchPullRequest(
-    workspace,
-    repository,
-    pullRequestId,
-  );
+  let body: RawJson;
+  try {
+    body = await withRateLimitRetry(() =>
+      ports.fetchPullRequest(workspace, repository, pullRequestId),
+    );
+  } catch (error) {
+    if (isRateLimited(error)) {
+      throw new Error(rateLimitMessage("Bitbucket", error));
+    }
+    throw error;
+  }
 
   const warnings: string[] = [];
   let commitsBody: RawJson | undefined;
   try {
-    commitsBody = await ports.fetchPullRequestCommits(
-      workspace,
-      repository,
-      pullRequestId,
+    const commits = await collectPagedValues((pageUrl) =>
+      ports.fetchPullRequestCommits(
+        workspace,
+        repository,
+        pullRequestId,
+        pageUrl,
+      ),
     );
-  } catch {
+    commitsBody = commits.body;
+    if (commits.truncated) {
+      warnings.push(
+        `The pull request has more commits than the ${MAX_PAGES} pages ` +
+          "ContextGuard reads, so issue keys mentioned only in later " +
+          "commit messages were not checked.",
+      );
+    }
+  } catch (error) {
     warnings.push(
-      "Could not read the pull request commits, so issue keys mentioned " +
-        "only in commit messages were not checked.",
+      isRateLimited(error)
+        ? rateLimitMessage("Bitbucket", error) +
+            " Commit messages were not checked."
+        : "Could not read the pull request commits, so issue keys " +
+            "mentioned only in commit messages were not checked.",
     );
   }
 
   let diffstatBody: RawJson | undefined;
   try {
-    diffstatBody = await ports.fetchPullRequestDiffstat(
-      workspace,
-      repository,
-      pullRequestId,
+    const diffstat = await collectPagedValues((pageUrl) =>
+      ports.fetchPullRequestDiffstat(
+        workspace,
+        repository,
+        pullRequestId,
+        pageUrl,
+      ),
     );
-  } catch {
+    diffstatBody = diffstat.body;
+    if (diffstat.truncated) {
+      warnings.push(
+        `The pull request changes more files than the ${MAX_PAGES} pages ` +
+          "ContextGuard reads, so later changed files were not checked " +
+          "against critical paths (R-06).",
+      );
+    }
+  } catch (error) {
     warnings.push(
-      "Could not read the pull request diffstat, so changed files were " +
-        "not checked against critical paths (R-06).",
+      isRateLimited(error)
+        ? rateLimitMessage("Bitbucket", error) +
+            " Changed files were not checked against critical paths (R-06)."
+        : "Could not read the pull request diffstat, so changed files " +
+            "were not checked against critical paths (R-06).",
     );
   }
 
@@ -1505,23 +1677,32 @@ export function buildFollowUpRequest(input: {
   pullRequestUrl?: string;
   findings: RiskFinding[];
   userConfirmed: true;
+  /** Human-edited summary from the preview. Blank keeps the default. */
+  summaryOverride?: string;
+  /** Human-edited description from the preview. Blank keeps default. */
+  descriptionOverride?: string;
 }): CreateFollowUpRequest {
   const lines = input.findings.map(
     (finding) =>
       `- [${finding.severity}] ${finding.summary} ${finding.recommendation}`,
   );
+  const defaultDescription = [
+    "Delivery-risk findings from ContextGuard that a human confirmed " +
+      "for follow-up:",
+    ...lines,
+    ...(input.pullRequestUrl
+      ? [`Pull request: ${input.pullRequestUrl}`]
+      : []),
+  ].join("\n");
   return {
     projectKey: input.projectKey,
-    issueType: input.issueType ?? "Task",
-    summary: `ContextGuard follow-up: ${input.pullRequestTitle}`.slice(0, 250),
-    description: [
-      "Delivery-risk findings from ContextGuard that a human confirmed " +
-        "for follow-up:",
-      ...lines,
-      ...(input.pullRequestUrl
-        ? [`Pull request: ${input.pullRequestUrl}`]
-        : []),
-    ].join("\n"),
+    issueType: input.issueType?.trim() || "Task",
+    summary: (
+      input.summaryOverride?.trim() ||
+      `ContextGuard follow-up: ${input.pullRequestTitle}`
+    ).slice(0, 250),
+    description:
+      input.descriptionOverride?.trim() || defaultDescription,
     sourceFindingIds: input.findings.map((finding) => finding.id),
     userConfirmed: input.userConfirmed,
   };
@@ -1618,9 +1799,17 @@ export async function fetchProjectIntelligence(
   }
   const safeKey = projectKey.replace(/[^A-Za-z0-9_-]/g, "");
   if (!safeKey) throw new Error("A project key is required.");
-  const body = await ports.searchJiraIssues(
-    `project = "${safeKey}" ORDER BY updated DESC`,
-  );
+  let body: RawJson;
+  try {
+    body = await withRateLimitRetry(() =>
+      ports.searchJiraIssues!(`project = "${safeKey}" ORDER BY updated DESC`),
+    );
+  } catch (error) {
+    if (isRateLimited(error)) {
+      throw new Error(rateLimitMessage("Jira", error));
+    }
+    throw error;
+  }
   return summariseProjectIssues(safeKey, body, options);
 }
 
@@ -1809,6 +1998,172 @@ export async function linkFollowUpToIssues(
     await ports.linkJiraIssues(input.followUpKey, target, "Relates");
   }
   return { followUpKey: input.followUpKey, linkedIssueKeys: targets };
+}
+
+/* ------------------------------------------------------------------ */
+/* Audit log of confirmed actions (FR-08)                              */
+/*                                                                     */
+/* Every human-confirmed write appends one bounded entry to Forge     */
+/* storage: action, timestamp, confirming account id, issue keys and  */
+/* finding ids. No summaries, descriptions or file contents. Only     */
+/* the latest AUDIT_LOG_LIMIT entries are kept. See PRIVACY.md.       */
+/* ------------------------------------------------------------------ */
+
+export const AUDIT_LOG_LIMIT = 50;
+
+export interface AuditEntry {
+  id: string;
+  at: string;
+  action:
+    | "create-follow-up"
+    | "comment-findings"
+    | "transition-issue"
+    | "link-follow-up";
+  /** Atlassian account id of the human who confirmed, when known. */
+  actorAccountId?: string;
+  issueKeys: string[];
+  findingIds: string[];
+  outcome: string;
+}
+
+/** Validate stored audit entries, dropping anything malformed. */
+export function normaliseAuditLog(raw: unknown): AuditEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((entry) => asRecord(entry))
+    .filter(
+      (entry) =>
+        typeof entry.id === "string" &&
+        typeof entry.at === "string" &&
+        typeof entry.action === "string" &&
+        typeof entry.outcome === "string",
+    )
+    .map((entry) => ({
+      id: entry.id as string,
+      at: entry.at as string,
+      action: entry.action as AuditEntry["action"],
+      ...(typeof entry.actorAccountId === "string"
+        ? { actorAccountId: entry.actorAccountId }
+        : {}),
+      issueKeys: asArray(entry.issueKeys).filter(
+        (key): key is string => typeof key === "string",
+      ),
+      findingIds: asArray(entry.findingIds).filter(
+        (id): id is string => typeof id === "string",
+      ),
+      outcome: entry.outcome as string,
+    }))
+    .slice(0, AUDIT_LOG_LIMIT);
+}
+
+/** Append one entry, newest first, bounded. Never throws. */
+export async function recordAuditEntry(
+  ports: AnalysisPorts,
+  entry: Omit<AuditEntry, "id" | "at"> & { at?: string },
+): Promise<boolean> {
+  if (!ports.getAuditLog || !ports.setAuditLog) return false;
+  try {
+    const existing = normaliseAuditLog(await ports.getAuditLog());
+    const at = entry.at ?? new Date().toISOString();
+    const full: AuditEntry = {
+      ...entry,
+      at,
+      id: `${at}-${entry.action}-${hashDiscriminator(
+        entry.issueKeys.join(",") + entry.outcome,
+      )}`,
+    };
+    await ports.setAuditLog(
+      [full, ...existing].slice(0, AUDIT_LOG_LIMIT),
+    );
+    return true;
+  } catch {
+    // Auditing must never undo or block the confirmed Jira action.
+    return false;
+  }
+}
+
+/** Read the audit log, newest first. Empty when unavailable. */
+export async function listAuditLog(
+  ports: AnalysisPorts,
+): Promise<AuditEntry[]> {
+  if (!ports.getAuditLog) return [];
+  try {
+    return normaliseAuditLog(await ports.getAuditLog());
+  } catch {
+    return [];
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Bitbucket workspace and repository selectors                        */
+/* ------------------------------------------------------------------ */
+
+export interface BitbucketChoice {
+  slug: string;
+  name: string;
+}
+
+/** Normalise a Bitbucket workspaces list response. */
+export function normaliseWorkspaces(body: RawJson): BitbucketChoice[] {
+  return asArray(body.values)
+    .map((entry) => asRecord(entry))
+    .flatMap((entry) => {
+      const slug = asString(entry.slug);
+      return slug
+        ? [{ slug, name: asString(entry.name, slug) }]
+        : [];
+    });
+}
+
+/** Normalise a Bitbucket repositories list response. */
+export function normaliseRepositories(body: RawJson): BitbucketChoice[] {
+  return asArray(body.values)
+    .map((entry) => asRecord(entry))
+    .flatMap((entry) => {
+      const slug = asString(entry.slug);
+      return slug
+        ? [{ slug, name: asString(entry.name, slug) }]
+        : [];
+    });
+}
+
+export async function listBitbucketWorkspaces(
+  ports: AnalysisPorts,
+): Promise<BitbucketChoice[]> {
+  if (!ports.fetchBitbucketWorkspaces) {
+    throw new Error("Workspace listing is not available in this context.");
+  }
+  try {
+    return normaliseWorkspaces(
+      await withRateLimitRetry(() => ports.fetchBitbucketWorkspaces!()),
+    );
+  } catch (error) {
+    if (isRateLimited(error)) {
+      throw new Error(rateLimitMessage("Bitbucket", error));
+    }
+    throw error;
+  }
+}
+
+export async function listBitbucketRepositories(
+  workspace: string,
+  ports: AnalysisPorts,
+): Promise<BitbucketChoice[]> {
+  if (!ports.fetchBitbucketRepositories) {
+    throw new Error("Repository listing is not available in this context.");
+  }
+  try {
+    return normaliseRepositories(
+      await withRateLimitRetry(() =>
+        ports.fetchBitbucketRepositories!(workspace),
+      ),
+    );
+  } catch (error) {
+    if (isRateLimited(error)) {
+      throw new Error(rateLimitMessage("Bitbucket", error));
+    }
+    throw error;
+  }
 }
 
 /**
