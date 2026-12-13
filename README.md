@@ -178,18 +178,18 @@ never committed to this repository.
   client use has not been run.
 - Confluence knowledge search, the engineering intelligence summary
   and the confirmed comment action are verified live on the demo
-  site. The first Teamwork Graph read failed schema validation:
-  JiraWorkItem has no title field. The queries are corrected against
-  the object type reference (key, summary, webUrl; goal name, not
-  title), split one traversal per request, and covered by a schema
-  fixture test. Graph data is claimed only when relationships
-  actually return; otherwise the dashboard labels the fallback as
-  connected context.
+  site. Teamwork Graph reads are also verified live: relationships
+  returned and were labelled as Teamwork Graph. Graph results still
+  depend on the site granting the graph scopes and on data existing;
+  when no relationships return, the dashboard labels the fallback as
+  connected context assembled from Jira, Bitbucket and Confluence
+  records. Graph data is claimed only when relationships actually
+  return.
 - Change detection, the investigation report and the Context
-  Confidence Engine are unit tested, 100 of 100, and await deployment
-  and live verification. Snapshot storage needs the storage:app
-  scope, so deployment is a major version and site admins approve
-  the upgrade.
+  Confidence Engine are deployed to development and production and
+  verified live on the demo site. Change detection was proven
+  across two analyses of the same pull request with a blocked label
+  added between them. Tests pass 100 of 100.
 - R-04 is a term-matching suggestion. It prompts a reviewer to check
   coverage. It is not proof that acceptance criteria are unmet.
 - R-02 and R-05 depend on Jira issue state, so they only fire when a
