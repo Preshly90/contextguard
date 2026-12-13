@@ -103,6 +103,13 @@ modules:
           description: Optional comma-separated sensitive path prefixes or globs, for
             example src/auth, db/migrations/**. Defaults to common sensitive
             paths (auth, session, payments, billing, migrations) when omitted
+        staleDays:
+          title: Stale after (days)
+          type: integer
+          required: false
+          description: Optional days before a linked issue counts as stale
+            (rule R-05). Integer from 0 to 365, defaults to 14 when omitted
+            or invalid
     - key: analyze-supplied-context
       name: Analyse supplied context
       function: analyze-supplied-fn
@@ -145,6 +152,13 @@ modules:
           required: false
           description: Optional comma-separated sensitive path prefixes or globs.
             Defaults to common sensitive paths when omitted
+        staleDays:
+          title: Stale after (days)
+          type: integer
+          required: false
+          description: Optional days before a linked issue counts as stale
+            (rule R-05). Integer from 0 to 365, defaults to 14 when omitted
+            or invalid
   function:
     - key: resolver
       handler: backend/index.handler

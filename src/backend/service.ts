@@ -181,6 +181,17 @@ export function acceptanceCriteriaFromDescription(
   return criteria === "" ? undefined : criteria;
 }
 
+/**
+ * Browse URL for a Jira issue key on the current site.
+ *
+ * `siteUrl` is the site origin from the Forge context; without it the
+ * URL stays a relative /browse/KEY path rather than inventing a host.
+ */
+export function browseIssueUrl(key: string, siteUrl?: string): string {
+  const origin = siteUrl ? siteUrl.replace(/\/$/, "") : "";
+  return `${origin}/browse/${key}`;
+}
+
 export function normaliseJiraIssue(
   body: RawJson,
   siteUrl?: string,
@@ -188,7 +199,6 @@ export function normaliseJiraIssue(
   const fields = asRecord(body.fields);
   const key = asString(body.key, "UNKNOWN-0");
   const status = asRecord(fields.status);
-  const origin = siteUrl ? siteUrl.replace(/\/$/, "") : "";
   const description = extractDescriptionText(fields.description);
   return {
     key,
@@ -199,7 +209,7 @@ export function normaliseJiraIssue(
     ),
     priority: asString(asRecord(fields.priority).name, "None"),
     blocked: isBlockedIssue(fields),
-    url: `${origin}/browse/${key}`,
+    url: browseIssueUrl(key, siteUrl),
     updatedAt: asString(fields.updated, new Date(0).toISOString()),
     ...(description ? { description } : {}),
   };
@@ -298,10 +308,36 @@ export const DEFAULT_CRITICAL_PATHS: string[] = [
   "**/migrations/**",
 ];
 
+/** Days without an update before a linked issue counts as stale (R-05). */
+export const DEFAULT_STALE_DAYS = 14;
+
+/**
+ * Parse a stale-days setting from UI/agent input.
+ *
+ * Accepts an integer (or integer string) from 0 to 365. Anything else —
+ * missing, fractional, negative, over a year, non-numeric — falls back
+ * to the default rather than silently disabling or over-triggering R-05.
+ * Zero is valid: any issue not updated today counts as stale, which is
+ * how the rule is demonstrated against fresh sample data.
+ */
+export function parseStaleDays(raw: unknown): number {
+  const value =
+    typeof raw === "string" && raw.trim() !== "" ? Number(raw) : raw;
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    value < 0 ||
+    value > 365
+  ) {
+    return DEFAULT_STALE_DAYS;
+  }
+  return value;
+}
+
 function toConfig(options: AnalysisOptions): AnalysisConfig {
   return {
     requireWorkItem: options.requireWorkItem ?? true,
-    staleDays: options.staleDays ?? 14,
+    staleDays: parseStaleDays(options.staleDays),
     criticalPaths:
       options.criticalPaths && options.criticalPaths.length > 0
         ? options.criticalPaths

@@ -49,8 +49,10 @@ import {
   analyzeLivePullRequest,
   analyzeSuppliedContext,
   buildFollowUpRequest,
+  browseIssueUrl,
   normaliseJiraIssue,
   parseCriticalPaths,
+  parseStaleDays,
   summariseResult,
   type AnalysisPorts,
   type RawJson,
@@ -243,6 +245,7 @@ function analysisOptions(payload: UnknownRecord, siteUrl?: string) {
   return {
     acceptanceCriteria: optionalString(payload.acceptanceCriteria),
     criticalPaths: parseCriticalPaths(payload.criticalPaths),
+    staleDays: parseStaleDays(payload.staleDays),
     ...(siteUrl ? { siteUrl } : {}),
   };
 }
@@ -361,7 +364,17 @@ resolver.define("getIssue", async ({ payload, context }) => {
   };
 });
 
-resolver.define("createFollowUp", async ({ payload }) => {
+/**
+ * Follow-up creations currently in flight, keyed by project + summary.
+ *
+ * Best-effort double-submit guard: the UI disables its confirm button
+ * while a creation runs, and this catches a duplicate invoke that still
+ * reaches the same backend instance. Forge may run invocations in
+ * separate instances, so this is a second line of defence, not a lock.
+ */
+const followUpsInFlight = new Set<string>();
+
+resolver.define("createFollowUp", async ({ payload, context }) => {
   const record = asRecord(payload);
   // Structural human confirmation: only the UI confirm step sends the
   // literal true. Anything else is refused, whatever the caller claims.
@@ -393,12 +406,27 @@ resolver.define("createFollowUp", async ({ payload }) => {
     findings,
     userConfirmed: true,
   });
-  const created = await ports.createJiraIssue(request);
-  return {
-    createdIssueKey:
-      typeof created.key === "string" ? created.key : undefined,
-    sourceFindingIds: request.sourceFindingIds,
-  };
+  const inFlightKey = `${request.projectKey}\n${request.summary}`;
+  if (followUpsInFlight.has(inFlightKey)) {
+    throw new Error(
+      "A follow-up issue for these findings is already being created.",
+    );
+  }
+  followUpsInFlight.add(inFlightKey);
+  try {
+    const created = await ports.createJiraIssue(request);
+    const createdIssueKey =
+      typeof created.key === "string" ? created.key : undefined;
+    return {
+      createdIssueKey,
+      createdIssueUrl: createdIssueKey
+        ? browseIssueUrl(createdIssueKey, extractSiteUrl(payload, context))
+        : undefined,
+      sourceFindingIds: request.sourceFindingIds,
+    };
+  } finally {
+    followUpsInFlight.delete(inFlightKey);
+  }
 });
 
 export const handler = resolver.getDefinitions() as (...args: unknown[]) => Promise<unknown>;

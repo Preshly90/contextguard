@@ -70,6 +70,9 @@ function Findings({ result }) {
               <Lozenge appearance={SEVERITY_APPEARANCE[finding.severity]}>
                 {finding.severity}
               </Lozenge>
+              {finding.confidence ? (
+                <Text>confidence {finding.confidence}</Text>
+              ) : null}
               <Text>{finding.summary}</Text>
             </Inline>
             <Text>{finding.reason}</Text>
@@ -96,21 +99,33 @@ function Findings({ result }) {
 function FollowUp({ result, defaultProjectKey }) {
   const [projectKey, setProjectKey] = useState(defaultProjectKey || '');
   const [confirming, setConfirming] = useState(false);
-  const [createdKey, setCreatedKey] = useState(null);
+  const [creating, setCreating] = useState(false);
+  const [created, setCreated] = useState(null);
   const [error, setError] = useState(null);
 
   if (!result || result.status !== 'ok' || result.findings.length === 0) {
     return null;
   }
-  if (createdKey) {
+  if (created) {
     return (
       <SectionMessage appearance="success" title="Follow-up created">
-        <Text>Created Jira issue {createdKey} from these findings.</Text>
+        {created.url ? (
+          <Text>
+            Created Jira issue{' '}
+            <LinkButton href={created.url}>{created.key}</LinkButton> from
+            these findings.
+          </Text>
+        ) : (
+          <Text>Created Jira issue {created.key} from these findings.</Text>
+        )}
       </SectionMessage>
     );
   }
 
   const create = async () => {
+    // Guard against double clicks: one confirmation, one issue.
+    if (creating) return;
+    setCreating(true);
     setError(null);
     try {
       const response = await invoke('createFollowUp', {
@@ -121,9 +136,14 @@ function FollowUp({ result, defaultProjectKey }) {
         // Only this explicit confirm step may send the literal true.
         userConfirmed: true,
       });
-      setCreatedKey(response.createdIssueKey || '(key not returned)');
+      setCreated({
+        key: response.createdIssueKey || '(key not returned)',
+        url: response.createdIssueUrl || null,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Creation failed.');
+    } finally {
+      setCreating(false);
     }
   };
 
@@ -134,6 +154,7 @@ function FollowUp({ result, defaultProjectKey }) {
       <Textfield
         id="project-key"
         value={projectKey}
+        isDisabled={creating}
         onChange={(event) => setProjectKey(event.target.value)}
       />
       {!confirming ? (
@@ -146,10 +167,12 @@ function FollowUp({ result, defaultProjectKey }) {
             Create one Jira issue in {projectKey || '(no project)'} listing{' '}
             {result.findings.length} finding(s)? This runs as you.
           </Text>
-          <Button appearance="primary" onClick={create}>
-            Confirm creation
+          <Button appearance="primary" isDisabled={creating} onClick={create}>
+            {creating ? 'Creating…' : 'Confirm creation'}
           </Button>
-          <Button onClick={() => setConfirming(false)}>Cancel</Button>
+          <Button isDisabled={creating} onClick={() => setConfirming(false)}>
+            Cancel
+          </Button>
         </>
       )}
       {error ? (
@@ -170,6 +193,7 @@ export function ContextGuardApp({ mode }) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [sourceBranch, setSourceBranch] = useState('');
+  const [staleDays, setStaleDays] = useState('14');
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -205,6 +229,10 @@ export function ContextGuardApp({ mode }) {
     }
   };
 
+  // Blank means "use the backend default"; invalid values fall back there too.
+  const staleDaysValue =
+    staleDays.trim() === '' ? undefined : Number(staleDays);
+
   return (
     <Stack space="space.200">
       <Heading size="medium">ContextGuard</Heading>
@@ -226,6 +254,17 @@ export function ContextGuardApp({ mode }) {
           </Button>
         </SectionMessage>
       ) : null}
+
+      <Label labelFor="stale-days">Stale after (days)</Label>
+      <Textfield
+        id="stale-days"
+        value={staleDays}
+        onChange={(event) => setStaleDays(event.target.value)}
+      />
+      <Text>
+        A linked issue not updated within this many days is flagged as
+        stale. Leave at 14 for the default, or clear it to use the default.
+      </Text>
 
       <Heading size="small">Analyse a Bitbucket pull request</Heading>
       <Label labelFor="workspace">Workspace</Label>
@@ -254,6 +293,7 @@ export function ContextGuardApp({ mode }) {
             workspace,
             repository,
             pullRequestId: Number(pullRequestId),
+            staleDays: staleDaysValue,
           })
         }
       >
@@ -282,7 +322,12 @@ export function ContextGuardApp({ mode }) {
       <Button
         isDisabled={busy}
         onClick={() =>
-          run('analyzeSuppliedContext', { title, description, sourceBranch })
+          run('analyzeSuppliedContext', {
+            title,
+            description,
+            sourceBranch,
+            staleDays: staleDaysValue,
+          })
         }
       >
         Check against Jira

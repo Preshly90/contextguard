@@ -3,16 +3,19 @@ import assert from "node:assert/strict";
 
 import {
   DEFAULT_CRITICAL_PATHS,
+  DEFAULT_STALE_DAYS,
   UpstreamError,
   acceptanceCriteriaFromDescription,
   analyzeLivePullRequest,
   analyzeSuppliedContext,
   buildFollowUpRequest,
+  browseIssueUrl,
   extractDescriptionText,
   isBlockedIssue,
   normaliseJiraIssue,
   normalisePullRequest,
   parseCriticalPaths,
+  parseStaleDays,
   summariseResult,
   type AnalysisPorts,
   type RawJson,
@@ -81,6 +84,23 @@ describe("normaliseJiraIssue", () => {
 
   it("keeps a relative URL when the site origin is unknown", () => {
     assert.equal(normaliseJiraIssue(jiraIssueBody()).url, "/browse/ABC-123");
+  });
+});
+
+describe("browseIssueUrl", () => {
+  it("builds an absolute browse URL from the site origin", () => {
+    assert.equal(
+      browseIssueUrl("CG-5", "https://demo.atlassian.net"),
+      "https://demo.atlassian.net/browse/CG-5",
+    );
+    assert.equal(
+      browseIssueUrl("CG-5", "https://demo.atlassian.net/"),
+      "https://demo.atlassian.net/browse/CG-5",
+    );
+  });
+
+  it("falls back to a relative path without a site origin", () => {
+    assert.equal(browseIssueUrl("CG-5"), "/browse/CG-5");
   });
 });
 
@@ -337,6 +357,73 @@ describe("description text and acceptance criteria", () => {
       "Whole description.",
     );
     assert.equal(acceptanceCriteriaFromDescription(undefined), undefined);
+  });
+});
+
+describe("parseStaleDays", () => {
+  it("accepts integers within 0 to 365, including numeric strings", () => {
+    assert.equal(parseStaleDays(0), 0);
+    assert.equal(parseStaleDays(14), 14);
+    assert.equal(parseStaleDays(365), 365);
+    assert.equal(parseStaleDays("7"), 7);
+    assert.equal(parseStaleDays(" 0 "), 0);
+  });
+
+  it("falls back to the default for missing or invalid values", () => {
+    for (const invalid of [
+      undefined,
+      null,
+      "",
+      "soon",
+      -1,
+      366,
+      1.5,
+      Number.NaN,
+      true,
+      {},
+      [],
+    ]) {
+      assert.equal(
+        parseStaleDays(invalid),
+        DEFAULT_STALE_DAYS,
+        `expected fallback for ${String(invalid)}`,
+      );
+    }
+    assert.equal(DEFAULT_STALE_DAYS, 14);
+  });
+});
+
+describe("staleDays setting (R-05)", () => {
+  // Stub issue was updated 2026-12-12, one day before NOW: fresh at the
+  // 14-day default, stale at a small configured threshold.
+  it("fires R-05 with a small staleDays against a recent issue", async () => {
+    const result = await analyzeSuppliedContext(
+      { title: "ABC-123 reset", sourceBranch: "feature/ABC-123-reset" },
+      stubPorts(),
+      { now: NOW, staleDays: 0 },
+    );
+    assert.ok(
+      result.findings.some((finding) => finding.id === "R-05:ABC-123"),
+      `expected R-05 in ${result.findings.map((f) => f.id)}`,
+    );
+  });
+
+  it("does not fire R-05 at the default threshold", async () => {
+    const result = await analyzeSuppliedContext(
+      { title: "ABC-123 reset", sourceBranch: "feature/ABC-123-reset" },
+      stubPorts(),
+      { now: NOW },
+    );
+    assert.ok(!result.findings.some((finding) => finding.id.startsWith("R-05")));
+  });
+
+  it("does not fire R-05 when an invalid staleDays falls back to default", async () => {
+    const result = await analyzeSuppliedContext(
+      { title: "ABC-123 reset", sourceBranch: "feature/ABC-123-reset" },
+      stubPorts(),
+      { now: NOW, staleDays: -5 },
+    );
+    assert.ok(!result.findings.some((finding) => finding.id.startsWith("R-05")));
   });
 });
 
