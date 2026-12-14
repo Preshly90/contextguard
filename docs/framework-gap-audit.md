@@ -361,3 +361,18 @@ checklist runs against the deployed build.
 - requireWorkItem setting in the dashboard and both action inputs.
 - LICENSE and spec docs: PRODUCT_SPEC, SECURITY, TEST_PLAN,
   DEMO_SCRIPT. ARCHITECTURE already existed.
+
+
+## Addendum, 14 December 2026: production 4.1.0 deployed
+
+Development 5.2.0 and production 4.1.0 are deployed. Tests pass
+117 of 117. The judge-test site production install is major
+version 4 and up to date, so it receives the 4.1.0 minor update.
+
+Live-verified on the demo site: workspace and repository selectors
+populate from Bitbucket, pull request 3 findings render with
+confidence tiers, and the MCP tool path returned a live direct-read
+summary. Implemented and deployed but not claimed live: direct
+Bitbucket read through the Rovo app agent, which still returns the
+honest supplied-context fallback, and external third-party MCP
+client invocation, which has not been run.

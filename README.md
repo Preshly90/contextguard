@@ -201,7 +201,15 @@ never committed to this repository.
   Confidence Engine are deployed to development and production and
   verified live on the demo site. Change detection was proven
   across two analyses of the same pull request with a blocked label
-  added between them. Tests pass 114 of 114.
+  added between them. Tests pass 117 of 117.
+- Deployed state, 14 December 2026: development 5.2.0 and
+  production 4.1.0. Workspace and repository selectors are verified
+  live on the demo site, populating from Bitbucket. The MCP tool
+  path returned a live direct-read summary for pull request 3. The
+  Rovo app agent still returns the honest supplied-context fallback,
+  consistent with an Atlassian platform bug affecting action auth
+  for apps with both Jira and Confluence scopes. Direct read through
+  the app agent is not claimed.
 - R-04 is a term-matching suggestion. It prompts a reviewer to check
   coverage. It is not proof that acceptance criteria are unmet.
 - R-02 and R-05 depend on Jira issue state, so they only fire when a
