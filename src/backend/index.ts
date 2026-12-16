@@ -1,5 +1,5 @@
 /**
- * ContextGuard Forge entry point.
+ * VANTIQ Forge entry point.
  *
  * Wires the pure core + service layer (service.ts) to Forge:
  *
@@ -448,14 +448,14 @@ function needsBitbucketAuth(environment?: string) {
     status: "needs-bitbucket-authorisation",
     ...(environment ? { environment } : {}),
     summary:
-      "ContextGuard could not read this pull request from Bitbucket " +
+      "VANTIQ could not read this pull request from Bitbucket " +
       "in this chat context, even though the dashboard may already " +
       "be connected. Do not stop here. Ask the user to paste the " +
       "pull request title, description and source branch in this " +
       "chat, then run the supplied-context check immediately; that " +
       "checks the linked Jira issues, Confluence knowledge and " +
       "Teamwork Graph context without Bitbucket access. For the " +
-      "full live read, open ContextGuard from the Jira Apps menu " +
+      "full live read, open VANTIQ from the Jira Apps menu " +
       "on this site, connect Bitbucket there if prompted, and " +
       "analyse the pull request on the dashboard. Forge keeps a " +
       "separate outbound-auth container per environment, so consent " +

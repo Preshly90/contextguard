@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Seed sample PRs in preshly90-dev/contextguard-demo for ContextGuard testing."""
+"""Seed sample PRs in preshly90-dev/contextguard-demo for VANTIQ testing."""
 import json
 import sys
 
@@ -292,6 +292,6 @@ for pr in results:
         "commits": msgs,
     })
 
-with open("/tmp/contextguard-seed-summary.json", "w") as f:
+with open("/tmp/vantiq-seed-summary.json", "w") as f:
     json.dump(summary, f, indent=2)
-print("\nsummary written to /tmp/contextguard-seed-summary.json")
+print("\nsummary written to /tmp/vantiq-seed-summary.json")

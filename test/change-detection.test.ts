@@ -435,7 +435,7 @@ describe("Teamwork Graph schema fixture", () => {
     const state = { body: jiraBody("In Progress", "indeterminate") };
     const { ports } = memoryPorts(state);
     ports.requestTeamworkGraph = async (_query, _vars, operation) => {
-      if (operation === "contextguard_issueHierarchy") {
+      if (operation === "vantiq_issueHierarchy") {
         return {
           data: {
             hierarchy: {

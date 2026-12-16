@@ -1,9 +1,9 @@
 import React from 'react';
 import ForgeReconciler from '@forge/react';
-import { ContextGuardApp } from './shared.jsx';
+import { VantiqApp } from './shared.jsx';
 
 ForgeReconciler.render(
   <React.StrictMode>
-    <ContextGuardApp mode="panel" />
+    <VantiqApp mode="panel" />
   </React.StrictMode>,
 );

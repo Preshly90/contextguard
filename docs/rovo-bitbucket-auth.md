@@ -3,7 +3,7 @@
 ## Symptom
 
 Dashboard analysis reads Bitbucket after consent on the demo site.
-Both Rovo ContextGuard agents (development and production; neither
+Both Rovo VANTIQ agents (development and production; neither
 is marked development in Rovo) return the not-connected fallback for
 the same user on the same site. Verified live 2026-12-13 on
 development 5.1.0.
@@ -39,7 +39,7 @@ https://developer.atlassian.com/platform/forge/cli-reference/providers-configure
 
 Atlassian staff confirmed a bug in November 2026 where internal
 authentication fails in actions via MCP when an app has both Jira
-and Confluence scopes. ContextGuard declares both. That report is
+and Confluence scopes. VANTIQ declares both. That report is
 about MCP invocation, but it shows action-context auth injection is
 fragile for cross-product apps, which matches the Rovo symptom.
 

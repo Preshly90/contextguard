@@ -1,8 +1,8 @@
-# ContextGuard security
+# VANTIQ security
 
 ## Model
 
-ContextGuard runs on Atlassian Forge. Jira, Confluence and Teamwork
+VANTIQ runs on Atlassian Forge. Jira, Confluence and Teamwork
 Graph calls run as the invoking user, so the app can never read more
 than that user can. Bitbucket access is per-user OAuth through
 Atlassian, read-only, and tokens are held by Atlassian. The app never

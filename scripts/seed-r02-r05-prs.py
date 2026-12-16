@@ -194,6 +194,6 @@ for pr in results:
         "commits": msgs,
     })
 
-with open("/tmp/contextguard-seed-r02-r05-summary.json", "w") as f:
+with open("/tmp/vantiq-seed-r02-r05-summary.json", "w") as f:
     json.dump(summary, f, indent=2)
-print("\nsummary written to /tmp/contextguard-seed-r02-r05-summary.json")
+print("\nsummary written to /tmp/vantiq-seed-r02-r05-summary.json")

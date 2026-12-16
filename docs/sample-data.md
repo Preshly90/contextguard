@@ -1,4 +1,4 @@
-# ContextGuard sample data
+# VANTIQ sample data
 
 Status: **seeded 13 Dec 2026.** All six pull requests below were
 created in preshly90-dev/contextguard-demo and verified by API

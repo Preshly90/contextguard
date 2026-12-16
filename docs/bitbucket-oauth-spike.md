@@ -10,7 +10,7 @@ network disconnect during packaging; it still needs a successful
 deploy + install before the consent flow can be tested.
 
 Why this route: a single Forge app cannot span Jira and Bitbucket
-modules, so ContextGuard is a Jira app (global page, issue panel, Rovo
+modules, so VANTIQ is a Jira app (global page, issue panel, Rovo
 agent, MCP tools) that reads Bitbucket through Forge external OAuth
 (`providers.auth` + `remotes` + egress allowlist), per user, read-only.
 The fallback if this spike fails is already built: supplied-context
@@ -54,12 +54,12 @@ time remains after the demo video is safe.
 1. **Create the OAuth consumer** (user's Bitbucket, phone browser is
    enough): workspace `preshly90-dev` → Workspace settings → Apps and
    features → OAuth consumers → Add consumer.
-   - Name: `ContextGuard`.
+   - Name: `VANTIQ`.
    - Callback URL: exactly
      `https://id.atlassian.com/outboundAuth/finish`.
    - Permissions: `account` and `pullrequest` only. `pullrequest`
      implies read access to the destination repository. Do **not** grant
-     `pullrequest:write` or `repository:write`; ContextGuard is
+     `pullrequest:write` or `repository:write`; VANTIQ is
      read-only against Bitbucket.
    - Private consumer: check what the toggle says in the UI. If
      "private" restricts authorisation to workspace members, leave it
@@ -88,7 +88,7 @@ time remains after the demo video is safe.
      priority, In Progress issue, plus a Blocked one) and a pull request
      in `preshly90-dev/contextguard-demo` whose title/branch mention
      those keys and which touches a `src/auth` path.
-   - Open ContextGuard from the Jira Apps menu → Connect Bitbucket →
+   - Open VANTIQ from the Jira Apps menu → Connect Bitbucket →
      approve consent → status shows connected.
    - Analyse the seeded pull request; expect R-01 (and R-02/R-06 as
      seeded) with evidence links that open the real PR and issues.
@@ -101,7 +101,7 @@ time remains after the demo video is safe.
    - Before connecting, ask the Rovo agent to analyse the PR: expect the
      honest "Bitbucket is not connected" answer pointing at the Jira
      page, not an error or a fabricated result.
-   - Revoke ContextGuard in Bitbucket's connected-apps settings, then
+   - Revoke VANTIQ in Bitbucket's connected-apps settings, then
      analyse again in the UI: expect a reconnect prompt, not a crash.
    - Analyse a PR mentioning a non-existent Jira key: expect a warning
      naming the key, with other findings still returned.
@@ -112,7 +112,7 @@ time remains after the demo video is safe.
    reinstall/upgrade, retest. Remember this is sticky: scopes cannot be
    removed later without changing the provider key and making every
    user re-authorise. Do not add scopes speculatively.
-7. **Agent and MCP surfaces**: enable the ContextGuard agent in Rovo
+7. **Agent and MCP surfaces**: enable the VANTIQ agent in Rovo
    Chat on the demo site and run both actions from chat; add the MCP
    tools to a custom agent in Rovo Studio and run them there. External
    (third-party client) MCP exposure is off by default and needs a site

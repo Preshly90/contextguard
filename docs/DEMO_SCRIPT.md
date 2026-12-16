@@ -1,4 +1,4 @@
-# ContextGuard demo script
+# VANTIQ demo script
 
 Under five minutes. Build and use case only.
 
@@ -14,7 +14,7 @@ Under five minutes. Build and use case only.
    issue not done, sensitive paths in auth and session, evidence
    timeline, related Confluence knowledge, Teamwork Graph context.
 5. Change detection. Analyse again after the issue becomes blocked.
-   ContextGuard reports exactly what changed since the last analysis.
+   VANTIQ reports exactly what changed since the last analysis.
 6. Help resolve. Editable follow-up preview, human confirmation,
    audit log entry. Nothing writes without confirmation.
 7. Rovo and MCP. Ask what is blocking the pull request. Invoke the

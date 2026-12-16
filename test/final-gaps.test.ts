@@ -238,7 +238,7 @@ describe("editable follow-up preview", () => {
       summaryOverride: "  ",
       descriptionOverride: "",
     });
-    assert.ok(request.summary.startsWith("ContextGuard follow-up:"));
+    assert.ok(request.summary.startsWith("VANTIQ follow-up:"));
     assert.ok(request.description.includes("human confirmed"));
     assert.equal(request.issueType, "Task");
   });
@@ -303,7 +303,7 @@ describe("workspace and repository selectors", () => {
         ],
       }),
       fetchBitbucketRepositories: async () => ({
-        values: [{ slug: "contextguard-demo", name: "ContextGuard Demo" }],
+        values: [{ slug: "contextguard-demo", name: "VANTIQ Demo" }],
       }),
     });
     assert.deepEqual(await listBitbucketWorkspaces(ports), [
@@ -311,7 +311,7 @@ describe("workspace and repository selectors", () => {
     ]);
     assert.deepEqual(
       await listBitbucketRepositories("preshly90-dev", ports),
-      [{ slug: "contextguard-demo", name: "ContextGuard Demo" }],
+      [{ slug: "contextguard-demo", name: "VANTIQ Demo" }],
     );
   });
 

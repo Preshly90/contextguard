@@ -1,5 +1,5 @@
 /**
- * ContextGuard core entry point.
+ * VANTIQ core entry point.
  *
  * Pure TypeScript: contracts, issue-key correlation and deterministic
  * delivery-risk rules. No Forge SDK, no network, no UI. The Forge app

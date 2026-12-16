@@ -1,5 +1,5 @@
 /**
- * ContextGuard contracts.
+ * VANTIQ contracts.
  *
  * These types are the boundary between the framework-independent core and
  * whatever hosts it (a Forge app later). The core never calls Jira,

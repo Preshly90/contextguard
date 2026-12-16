@@ -18,7 +18,7 @@ import {
 import { invoke } from '@forge/bridge';
 
 /**
- * ContextGuard UI Kit frontend, shared by the Jira global page and the
+ * VANTIQ UI Kit frontend, shared by the Jira global page and the
  * issue panel entries.
  *
  * Two honest paths:
@@ -26,7 +26,7 @@ import { invoke } from '@forge/bridge';
  *   2. Supplied-context analysis (title/description/branch typed by the
  *      user, checked against live Jira issues; no Bitbucket needed).
  *
- * This is the ContextGuard dashboard: risk reports, evidence,
+ * This is the VANTIQ dashboard: risk reports, evidence,
  * recommendations and Jira actions. The global page is the dashboard
  * surface; the issue panel shares the same components.
  *
@@ -133,7 +133,7 @@ function InvestigationReport({ result, decisions }) {
   const report = result.report;
   return (
     <Stack space="space.150">
-      <Heading size="small">Investigation report</Heading>
+      <Heading size="small">Incident Room — investigation report</Heading>
       <Stack space="space.050">
         <Text>
           Pull request summary: {report.pullRequestSummary.title} (
@@ -811,7 +811,7 @@ function AuditLog() {
   );
 }
 
-export function ContextGuardApp({ mode }) {
+export function VantiqApp({ mode }) {
   const context = useProductContext();
   const [status, setStatus] = useState(null);
   const [workspace, setWorkspace] = useState('');
@@ -962,12 +962,12 @@ export function ContextGuardApp({ mode }) {
 
   return (
     <Stack space="space.200">
-      <Heading size="medium">ContextGuard</Heading>
+      <Heading size="medium">VANTIQ</Heading>
       <Text>
-        Engineering intelligence. Connected context. Safer decisions.
+        A clearer view of engineering risk.
       </Text>
       <Text>
-        The ContextGuard dashboard connects development activity in
+        The VANTIQ Incident Room connects development activity in
         Bitbucket, project issues in Jira and organisational knowledge
         in Confluence to identify and explain delivery risk, then help
         resolve it with confirmed Jira actions. Findings flag missing

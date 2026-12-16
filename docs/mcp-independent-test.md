@@ -1,4 +1,4 @@
-# ContextGuard MCP, independent test path
+# VANTIQ MCP, independent test path
 
 The MCP tools must be demonstrable without the Rovo agent. A manifest
 declaration alone is not evidence. There are three layers of proof,
@@ -41,11 +41,11 @@ prove authenticated invocation.
 ## Layer 3: authenticated invocation, independent of the agent
 
 Route A, Rovo Studio custom agent. This uses the MCP tools through
-Connected apps, not the built-in ContextGuard agent:
+Connected apps, not the built-in VANTIQ agent:
 
 1. In Jira, select Ask Rovo, open the agent selector, choose Create
    agent, then skip to manual step.
-2. Tools, Add tools, Connected apps. Select ContextGuard. Both tools
+2. Tools, Add tools, Connected apps. Select VANTIQ. Both tools
    must be listed: Analyse pull request and Analyse supplied context.
    Tick both, Add, name the agent, Publish, select it.
 3. Ask: "Check this change against Jira. Title: CG-3 Migrate session
@@ -67,13 +67,13 @@ https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-m
 https://support.atlassian.com/organization-administration/docs/configure-tools-for-an-external-mcp-server/
 
 1. admin.atlassian.com, select the organisation, then Apps, Sites,
-   the site, Connected apps, ContextGuard.
+   the site, Connected apps, VANTIQ.
 2. View app details, Tools tab. Enable both tools:
    analyze-pull-request and analyze-supplied-context.
 3. Add the remote server to an MCP client, for example Claude Code:
-   `claude mcp add --transport http contextguard https://mcp.atlassian.com/forge/3052775c-f3df-42c7-90cc-fff838b50af0`
+   `claude mcp add --transport http vantiq https://mcp.atlassian.com/forge/3052775c-f3df-42c7-90cc-fff838b50af0`
    then run /mcp to connect. Generic remote HTTP clients take
-   {"mcpServers": {"contextguard": {"type": "http", "url":
+   {"mcpServers": {"vantiq": {"type": "http", "url":
    "https://mcp.atlassian.com/forge/3052775c-f3df-42c7-90cc-fff838b50af0"}}}.
    No static auth header: the client discovers OAuth from the
    endpoint.

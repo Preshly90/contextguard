@@ -1,19 +1,19 @@
-# ContextGuard
+# VANTIQ
 
-Engineering intelligence. Connected context. Safer decisions.
+A clearer view of engineering risk.
 
-ContextGuard is an Atlassian Forge platform that connects development
+VANTIQ is an engineering intelligence platform on Atlassian Forge. It connects development
 activity in Bitbucket, project issues in Jira and organisational
 knowledge in Confluence to identify, explain and help resolve
 engineering risks. Category: Apps for Software Teams, with Best
 Agents, Best Atlassian MCP and Teamwork Graph as targets.
 
-The Atlassian ecosystem feeds the ContextGuard intelligence engine:
+The Atlassian ecosystem feeds the VANTIQ intelligence engine:
 context retrieval, relationship mapping and risk analysis. Four
 capability blocks sit on the engine. The risk engine identifies and
 explains risks. The Rovo agent reasons over the evidence and
 recommends. The MCP tools expose the analysis as read-only tools.
-Teamwork Graph connects organisational context. The ContextGuard
+Teamwork Graph connects organisational context. The VANTIQ
 dashboard, the Jira global page, presents risk reports, evidence,
 recommendations and confirmed Jira actions. See docs/architecture.md.
 
@@ -45,7 +45,7 @@ description when the caller does not supply them.
 
 ## Surfaces
 
-- ContextGuard dashboard, the Jira global page. Pick a workspace and
+- VANTIQ dashboard, the Jira global page. Pick a workspace and
   repository from the selectors, reuse a recent selection, or type
   them, then enter a pull request number. Or run a
   supplied-context check by pasting the pull request title, description
@@ -68,9 +68,9 @@ description when the caller does not supply them.
   demonstrable independently of the agent. See
   docs/mcp-independent-test.md.
 
-## Investigation report, change detection and confidence
+## Incident Room, change detection and confidence
 
-Every analysis returns an engineering investigation report with the
+Every analysis returns an Incident Room investigation report with the
 same sections on the dashboard and in agent and MCP output: pull
 request summary, linked Jira issues and current states, evidence
 timeline from record timestamps only, files and sensitive paths
@@ -108,7 +108,7 @@ graph relationships were actually read. See docs/teamwork-graph.md.
 
 Jira writes are deliberately not agent or MCP actions. From the
 dashboard, after a human reviews the findings and confirms each step,
-ContextGuard can create a follow-up issue from an editable preview,
+VANTIQ can create a follow-up issue from an editable preview,
 comment the findings on a linked issue, move a linked issue to an
 in-progress status, and link the follow-up to the original issue. An
 agent cannot write by claiming confirmation. Every confirmed action

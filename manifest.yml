@@ -1,9 +1,9 @@
-# ContextGuard — Codegeist 2026 Forge app.
+# VANTIQ — Codegeist 2026 Forge app.
 #
 # app.id below is the real registered app id (created outside this local
 # de-risk pass). Do not replace it with a placeholder.
 #
-# Engineering intelligence. Connected context. Safer decisions.
+# A clearer view of engineering risk.
 # Architecture: docs/architecture.md. The dashboard is the Jira global
 # page. Bitbucket OAuth is live (consumer created, secret set per
 # environment, never committed).
@@ -14,25 +14,25 @@ modules:
       resolver:
         function: resolver
       render: native
-      title: ContextGuard
+      title: VANTIQ
   jira:issuePanel:
     - key: jira-issue-panel
       resource: main-ui-kit/entry-2
       resolver:
         function: resolver-2
       render: native
-      title: ContextGuard
+      title: VANTIQ
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
   rovo:agent:
     - key: contextguard-agent
-      name: ContextGuard
+      name: VANTIQ
       description: >-
         Engineering intelligence for delivery risk. Checks a Bitbucket
         pull request against its linked Jira issues, related Confluence
         knowledge and Teamwork Graph context, and reports evidence-backed
         findings with recommendations.
       prompt: |
-        You are ContextGuard, an engineering intelligence agent. You help
+        You are VANTIQ, an engineering intelligence agent. You help
         reviewers see connected context around a pull request: linked
         Jira issues that are not done or are blocked, missing work-item
         links, stale issue context, acceptance-criteria terms that do not
@@ -64,11 +64,11 @@ modules:
           not stop. Immediately ask the user to paste the pull request
           title, description and source branch here, then run the
           supplied-context check. Also give the dashboard path: open
-          ContextGuard from the Jira Apps menu on this site, connect
+          VANTIQ from the Jira Apps menu on this site, connect
           Bitbucket there if prompted, and analyse the pull request
           on the dashboard for the full live read.
         - You cannot write to Jira. Creating follow-ups, commenting,
-          transitioning and linking all happen on the ContextGuard
+          transitioning and linking all happen on the VANTIQ
           dashboard in Jira, where a human confirms each action. Direct
           the user there for any change.
       conversationStarters:
@@ -80,7 +80,7 @@ modules:
         - analyze-supplied-context
   rovo:mcp:
     - key: contextguard-mcp
-      name: ContextGuard MCP
+      name: VANTIQ MCP
       tools:
         - analyze-pull-request
         - analyze-supplied-context
@@ -287,8 +287,8 @@ app:
     memoryMB: 256
     architecture: arm64
   rovo:
-    tag: ctxguard
-    description: Engineering intelligence. Connected context. Safer decisions.
+    tag: vantiq
+    description: A clearer view of engineering risk.
     keywords:
       - jira
       - confluence

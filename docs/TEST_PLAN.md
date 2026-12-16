@@ -1,4 +1,4 @@
-# ContextGuard test plan
+# VANTIQ test plan
 
 ## Automated
 

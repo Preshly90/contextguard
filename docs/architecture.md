@@ -1,8 +1,8 @@
-# ContextGuard architecture
+# VANTIQ architecture
 
-Engineering intelligence. Connected context. Safer decisions.
+A clearer view of engineering risk.
 
-ContextGuard is an Atlassian Forge platform that connects development
+VANTIQ is an Atlassian Forge platform that connects development
 activity, project issues and organisational knowledge to identify,
 explain and help resolve engineering risks. Category: Apps for
 Software Teams. Bonus targets: Best Agents and Best Atlassian MCP.
@@ -17,7 +17,7 @@ Atlassian ecosystem
   Confluence    organisational knowledge: decisions, runbooks, designs
         |
         v
-ContextGuard intelligence engine
+VANTIQ intelligence engine
   Context retrieval      fetch the change, its linked issues and
                          related Confluence knowledge
   Relationship mapping   Teamwork Graph traversals plus relationships
@@ -35,7 +35,7 @@ Capability blocks
                     items, linked pull requests, goals, page people
         |
         v
-ContextGuard dashboard (the Jira global page)
+VANTIQ dashboard (the Jira global page)
   Risk reports, evidence, recommendations and confirmed Jira actions
 ```
 

@@ -144,7 +144,7 @@ export function blockedLinkedIssueRule(input: RuleInput): RiskFinding[] {
 /**
  * R-03: the pull request mentions no Jira key anywhere, and the project
  * requires a linked work item. Info severity, low confidence: a key may
- * exist somewhere ContextGuard cannot see.
+ * exist somewhere VANTIQ cannot see.
  */
 export function missingWorkItemRule(input: RuleInput): RiskFinding[] {
   const { context, config, correlation } = input;
@@ -161,14 +161,14 @@ export function missingWorkItemRule(input: RuleInput): RiskFinding[] {
       confidenceBasis: [
         "inferred from absence: no issue key matched in title, " +
           "description, branch or commit messages",
-        "a work item may be linked somewhere ContextGuard cannot see",
+        "a work item may be linked somewhere VANTIQ cannot see",
       ],
       summary: "No Jira issue key was found in this pull request.",
       reason:
         "Rule R-03 matched: no issue key (for example ABC-123) appears in " +
         "the title, description, source branch or commit messages, and " +
         "this project requires a linked work item. Confidence is low " +
-        "because the work item may be linked somewhere ContextGuard " +
+        "because the work item may be linked somewhere VANTIQ " +
         "cannot see.",
       evidence: [pullRequestEvidence(context, config.now)],
       recommendation:

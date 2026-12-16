@@ -1,6 +1,6 @@
-# Teamwork Graph in ContextGuard
+# Teamwork Graph in VANTIQ
 
-ContextGuard reads connected organisational context from the Atlassian
+VANTIQ reads connected organisational context from the Atlassian
 Teamwork Graph. This note records what is genuinely available, what
 the app does with it, and where the limits are.
 
@@ -11,7 +11,7 @@ the app does with it, and where the limits are.
   Source: https://developer.atlassian.com/platform/teamwork-graph/changelog/
 - Forge apps call it with `api.asUser().requestTeamworkGraph(query,
   variables, operationName)` in the backend, or `requestTeamworkGraph`
-  from `@forge/bridge` in the frontend. ContextGuard uses the backend
+  from `@forge/bridge` in the frontend. VANTIQ uses the backend
   form so the Rovo agent and MCP tools get the same context.
   Source: https://developer.atlassian.com/platform/forge/call-the-teamwork-graph-api/
 - Queries are curated GraphQL fields or persisted Cypher. Raw Cypher
@@ -19,8 +19,8 @@ the app does with it, and where the limits are.
   no registration.
   Source: https://developer.atlassian.com/platform/teamwork-graph/curated-queries/
 - Operation names must match the `[company]_[operation]` shape.
-  ContextGuard uses `contextguard_issueGraph` and
-  `contextguard_pagePeople`. Invalid names can fail with HTTP 200
+  VANTIQ uses `vantiq_issueGraph` and
+  `vantiq_pagePeople`. Invalid names can fail with HTTP 200
   plus GraphQL errors, so the code checks the errors array, not only
   the HTTP status.
 - Scopes are read-only and per object type, and must be granted by a
@@ -29,7 +29,7 @@ the app does with it, and where the limits are.
   result is ambiguous and the dashboard labels it as such.
   Source: https://developer.atlassian.com/platform/teamwork-graph/scopes/
 
-## What ContextGuard queries
+## What VANTIQ queries
 
 For up to three linked Jira issues per analysis, one operation reads:
 

@@ -1,5 +1,5 @@
 /**
- * ContextGuard Forge service layer.
+ * VANTIQ Forge service layer.
  *
  * This module is the boundary between the pure core (src/contracts.ts,
  * src/correlation.ts, src/rules.ts) and the live Atlassian APIs. It owns:
@@ -656,13 +656,13 @@ async function fetchLinkedIssues(
 }
 
 /* ------------------------------------------------------------------ */
-/* ContextGuard intelligence engine                                    */
+/* VANTIQ intelligence engine                                    */
 /*                                                                     */
 /* Atlassian ecosystem (Jira, Bitbucket, Confluence) feeds three       */
 /* engine stages: context retrieval, relationship mapping and risk     */
 /* analysis. The capability blocks built on it are the risk engine,    */
 /* the Rovo agent, the MCP tools and Teamwork Graph connected context, */
-/* presented on the ContextGuard dashboard (the Jira global page).     */
+/* presented on the VANTIQ dashboard (the Jira global page).     */
 /* ------------------------------------------------------------------ */
 
 const KNOWLEDGE_STOP_WORDS = new Set([
@@ -854,35 +854,35 @@ export function confluencePageAri(cloudId: string, pageId: string): string {
  * Operation names must match the [company]_[operation] shape.
  */
 export const TEAMWORK_GRAPH_HIERARCHY_QUERY = `
-query contextguard_issueHierarchy($id: ID!) {
+query vantiq_issueHierarchy($id: ID!) {
   hierarchy: jiraWorkItemHierarchy(id: $id, first: 10) {
     edges { node { __typename ... on JiraWorkItem { id key summary webUrl status { name } } } }
   }
 }`;
 
 export const TEAMWORK_GRAPH_PULL_REQUESTS_QUERY = `
-query contextguard_issuePullRequests($id: ID!) {
+query vantiq_issuePullRequests($id: ID!) {
   pullRequests: jiraWorkItemLinkedExternalPullRequests(id: $id, first: 10) {
     edges { node { __typename ... on ExternalPullRequest { id title displayId url } } }
   }
 }`;
 
 export const TEAMWORK_GRAPH_GOALS_QUERY = `
-query contextguard_issueGoals($id: ID!) {
+query vantiq_issueGoals($id: ID!) {
   goals: jiraWorkItemGoals(id: $id, first: 10) {
     edges { node { __typename ... on AtlassianGoal { id name key url } } }
   }
 }`;
 
 export const TEAMWORK_GRAPH_CONTRIBUTORS_QUERY = `
-query contextguard_pageContributors($id: ID!) {
+query vantiq_pageContributors($id: ID!) {
   contributors: confluencePageContributors(id: $id, first: 10) {
     edges { node { __typename ... on AtlassianUser { id name } } }
   }
 }`;
 
 export const TEAMWORK_GRAPH_LINKED_PAGES_QUERY = `
-query contextguard_pageLinkedPages($id: ID!) {
+query vantiq_pageLinkedPages($id: ID!) {
   linkedPages: confluencePageLinkedConfluencePages(id: $id, first: 10) {
     edges { node { __typename ... on ConfluencePage { id title webUrl } } }
   }
@@ -1041,7 +1041,7 @@ async function mapRelationships(
     await runTraversal(
       TEAMWORK_GRAPH_HIERARCHY_QUERY,
       { id: ari },
-      "contextguard_issueHierarchy",
+      "vantiq_issueHierarchy",
       "hierarchy",
       (node) => ({
         id: `twg-hierarchy-${issue.key}-${asString(node.id)}`,
@@ -1061,7 +1061,7 @@ async function mapRelationships(
     await runTraversal(
       TEAMWORK_GRAPH_PULL_REQUESTS_QUERY,
       { id: ari },
-      "contextguard_issuePullRequests",
+      "vantiq_issuePullRequests",
       "pullRequests",
       (node) => ({
         id: `twg-pr-${issue.key}-${asString(node.id)}`,
@@ -1078,7 +1078,7 @@ async function mapRelationships(
     await runTraversal(
       TEAMWORK_GRAPH_GOALS_QUERY,
       { id: ari },
-      "contextguard_issueGoals",
+      "vantiq_issueGoals",
       "goals",
       (node) => ({
         id: `twg-goal-${issue.key}-${asString(node.id)}`,
@@ -1101,7 +1101,7 @@ async function mapRelationships(
     await runTraversal(
       TEAMWORK_GRAPH_CONTRIBUTORS_QUERY,
       { id: ari },
-      "contextguard_pageContributors",
+      "vantiq_pageContributors",
       "contributors",
       (node) => ({
         id: `twg-contributor-${page.id}-${asString(node.id)}`,
@@ -1120,7 +1120,7 @@ async function mapRelationships(
     await runTraversal(
       TEAMWORK_GRAPH_LINKED_PAGES_QUERY,
       { id: ari },
-      "contextguard_pageLinkedPages",
+      "vantiq_pageLinkedPages",
       "linkedPages",
       (node) => ({
         id: `twg-linked-page-${page.id}-${asString(node.id)}`,
@@ -1306,12 +1306,12 @@ export function buildInvestigationReport(input: {
     );
   }
   if (changes.previousAnalysedAt) {
-    addEvent(changes.previousAnalysedAt, "Previous ContextGuard analysis", "contextguard");
+    addEvent(changes.previousAnalysedAt, "Previous VANTIQ analysis", "vantiq");
     for (const change of changes.changes) {
-      addEvent(input.analysedAt, `Change since then: ${change.message}`, "contextguard");
+      addEvent(input.analysedAt, `Change since then: ${change.message}`, "vantiq");
     }
   }
-  addEvent(input.analysedAt, "This ContextGuard analysis", "contextguard");
+  addEvent(input.analysedAt, "This VANTIQ analysis", "vantiq");
   timeline.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 
   const changedFiles = context.changedFiles ?? [];
@@ -1558,7 +1558,7 @@ export async function analyzeLivePullRequest(
     if (commits.truncated) {
       warnings.push(
         `The pull request has more commits than the ${MAX_PAGES} pages ` +
-          "ContextGuard reads, so issue keys mentioned only in later " +
+          "VANTIQ reads, so issue keys mentioned only in later " +
           "commit messages were not checked.",
       );
     }
@@ -1586,7 +1586,7 @@ export async function analyzeLivePullRequest(
     if (diffstat.truncated) {
       warnings.push(
         `The pull request changes more files than the ${MAX_PAGES} pages ` +
-          "ContextGuard reads, so later changed files were not checked " +
+          "VANTIQ reads, so later changed files were not checked " +
           "against critical paths (R-06).",
       );
     }
@@ -1687,7 +1687,7 @@ export function buildFollowUpRequest(input: {
       `- [${finding.severity}] ${finding.summary} ${finding.recommendation}`,
   );
   const defaultDescription = [
-    "Delivery-risk findings from ContextGuard that a human confirmed " +
+    "Delivery-risk findings from VANTIQ that a human confirmed " +
       "for follow-up:",
     ...lines,
     ...(input.pullRequestUrl
@@ -1699,7 +1699,7 @@ export function buildFollowUpRequest(input: {
     issueType: input.issueType?.trim() || "Task",
     summary: (
       input.summaryOverride?.trim() ||
-      `ContextGuard follow-up: ${input.pullRequestTitle}`
+      `VANTIQ follow-up: ${input.pullRequestTitle}`
     ).slice(0, 250),
     description:
       input.descriptionOverride?.trim() || defaultDescription,
@@ -1859,7 +1859,7 @@ export function buildFindingsComment(input: {
       `${finding.summary} ${finding.recommendation}`,
   );
   return [
-    "ContextGuard delivery-risk findings, added after human confirmation:",
+    "VANTIQ delivery-risk findings, added after human confirmation:",
     `Change: ${input.pullRequestTitle}`,
     ...lines,
     ...(input.pullRequestUrl
@@ -1900,7 +1900,7 @@ export function normaliseTransitions(body: RawJson): JiraTransition[] {
 
 /**
  * Choose a sensible forward transition: into an in-progress status.
- * ContextGuard never moves an issue to Done on a reviewer's behalf;
+ * VANTIQ never moves an issue to Done on a reviewer's behalf;
  * unresolved risk is a reason to start work, not to close it.
  */
 export function chooseInProgressTransition(
@@ -2194,7 +2194,7 @@ export function summariseResult(result: AnalysisResult): string {
   const report = result.report;
   const brief = result.reviewerBrief;
   const lines: string[] = [];
-  lines.push("ContextGuard investigation report");
+  lines.push("VANTIQ Incident Room investigation report");
   lines.push("");
   lines.push("Pull request summary");
   lines.push(

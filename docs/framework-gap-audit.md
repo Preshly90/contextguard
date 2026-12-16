@@ -1,4 +1,4 @@
-# ContextGuard framework gap audit
+# VANTIQ framework gap audit
 
 Audited 13 December 2026 against
 `ContextGuard_Complete_Build_Framework_0_wf8z.pdf` (v1.0, 12 December
@@ -296,9 +296,9 @@ The product now matches its positioning in code: engineering
 intelligence, connected context, safer decisions. Architecture is
 documented in docs/architecture.md using the confirmed structure:
 Atlassian ecosystem (Jira, Bitbucket, Confluence) feeding the
-ContextGuard intelligence engine (context retrieval, relationship
+VANTIQ intelligence engine (context retrieval, relationship
 mapping, risk analysis), then the risk engine, Rovo agent, MCP tools
-and Teamwork Graph capability blocks, then the ContextGuard dashboard
+and Teamwork Graph capability blocks, then the VANTIQ dashboard
 on the Jira global page.
 
 Closed in this change, unit tested, not yet deployed or live-verified:

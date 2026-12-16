@@ -44,7 +44,7 @@ const initialize = await fetch(endpoint, {
     params: {
       protocolVersion: "2025-03-26",
       capabilities: {},
-      clientInfo: { name: "contextguard-mcp-probe", version: "1.0.0" },
+      clientInfo: { name: "vantiq-mcp-probe", version: "1.0.0" },
     },
   }),
 });
@@ -80,13 +80,13 @@ if (process.argv.includes("--external")) {
   console.log("");
   console.log("External MCP client route");
   console.log("1. admin.atlassian.com, select the organisation.");
-  console.log("2. Apps, Sites, the site, Connected apps, ContextGuard.");
+  console.log("2. Apps, Sites, the site, Connected apps, VANTIQ.");
   console.log("3. View app details, Tools tab. Enable both tools:");
   console.log("   analyze-pull-request and analyze-supplied-context.");
   console.log("   External exposure is disabled by default, per site.");
   console.log("4. Add the server to an MCP client, for example:");
   console.log(
-    `   claude mcp add --transport http contextguard ${endpoint}`,
+    `   claude mcp add --transport http vantiq ${endpoint}`,
   );
   console.log("   Then connect and approve the OAuth consent,");
   console.log("   selecting the site where exposure is enabled.");
@@ -128,7 +128,7 @@ if (process.argv.includes("--external")) {
     const init = await call(1, "initialize", {
       protocolVersion: "2025-03-26",
       capabilities: {},
-      clientInfo: { name: "contextguard-mcp-probe", version: "1.0.0" },
+      clientInfo: { name: "vantiq-mcp-probe", version: "1.0.0" },
     });
     if (init.status !== 200) process.exit(1);
     const tools = await call(2, "tools/list", {});

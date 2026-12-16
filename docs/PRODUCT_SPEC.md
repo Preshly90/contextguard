@@ -1,8 +1,8 @@
-# ContextGuard product specification
+# VANTIQ product specification
 
-Engineering intelligence. Connected context. Safer decisions.
+A clearer view of engineering risk.
 
-ContextGuard is an Atlassian Forge platform for software teams. It
+VANTIQ is an Atlassian Forge platform for software teams. It
 connects development activity in Bitbucket, project issues in Jira and
 organisational knowledge in Confluence, identifies and explains
 delivery risk around a pull request, and helps resolve it with
@@ -19,7 +19,7 @@ change before requesting review.
 1. Install on a Jira site and connect Bitbucket with read-only OAuth.
 2. Pick a workspace and repository, or type them, and enter a pull
    request number. Recent selections are offered in the session.
-3. ContextGuard reads the pull request, its commits and changed files
+3. VANTIQ reads the pull request, its commits and changed files
    (paginated, with honest truncation warnings), correlates Jira
    issue keys from title, description, branch and commits, reads the
    linked issues as the user, searches Confluence for related
