@@ -206,9 +206,10 @@ never committed to this repository.
   Confidence Engine are deployed to development and production and
   verified live on the demo site. Change detection was proven
   across two analyses of the same pull request with a blocked label
-  added between them. Tests pass 123 of 123.
-- Deployed state, 16 December 2026: development 5.3.0 and
-  production 4.2.0, the renamed VANTIQ build. Workspace and
+  added between them. Tests pass 145 of 145.
+- Deployed state, 17 December 2026: development 5.5.0 and
+  production 4.4.0, the renamed VANTIQ build, live verified on
+  the demo site (PR #3, Merge Readiness 68/100). Workspace and
   repository selectors are verified
   live on the demo site, populating from Bitbucket. The MCP tool
   path returned a live direct-read summary for pull request 3. The
@@ -230,6 +231,5 @@ sensitive areas, knowledge and connected context, a Risk Timeline
 Replay of timestamped evidence, and Smart Reviewer Routing by
 sensitive area, blocker and connected people. The same intelligence
 is returned to the dashboard, Rovo agent and MCP tools. These
-features are implemented and unit tested in the current code; they
-are not claimed live until the build containing them is deployed and
-verified, since the 16 December deployed versions above predate them.
+features are deployed in development 5.5.0 and production 4.4.0
+and were live verified on the demo site on 17 December 2026.

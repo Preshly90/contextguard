@@ -95,7 +95,7 @@ if (process.argv.includes("--external")) {
     JSON.stringify(
       {
         mcpServers: {
-          contextguard: { type: "http", url: endpoint },
+          vantiq: { type: "http", url: endpoint },
         },
       },
       null,
