@@ -51,7 +51,7 @@ function pullRequestBody(): RawJson {
     author: { display_name: "Preshly90" },
     links: {
       html: {
-        href: "https://bitbucket.org/preshly90-dev/contextguard-demo/pull-requests/7",
+        href: "https://bitbucket.org/preshly90-dev/vantiq-demo/pull-requests/7",
       },
     },
   };
@@ -149,7 +149,7 @@ describe("normalisePullRequest", () => {
 describe("analyzeLivePullRequest", () => {
   it("correlates keys and runs the core rules end to end", async () => {
     const result = await analyzeLivePullRequest(
-      { workspace: "preshly90-dev", repository: "contextguard-demo", pullRequestId: 7 },
+      { workspace: "preshly90-dev", repository: "vantiq-demo", pullRequestId: 7 },
       stubPorts(),
       { now: NOW, criticalPaths: ["src/auth"] },
     );
@@ -168,7 +168,7 @@ describe("analyzeLivePullRequest", () => {
     // Regression: the UI/agent paths never supply criticalPaths, and the
     // old empty default meant R-06 could never fire live (PR #3 sample).
     const result = await analyzeLivePullRequest(
-      { workspace: "preshly90-dev", repository: "contextguard-demo", pullRequestId: 3 },
+      { workspace: "preshly90-dev", repository: "vantiq-demo", pullRequestId: 3 },
       stubPorts({
         fetchPullRequestDiffstat: async () => ({
           values: [

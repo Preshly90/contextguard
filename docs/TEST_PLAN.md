@@ -19,7 +19,7 @@ Smart Reviewer Routing, and the 17 December debug regressions.
 ## Live, demo site
 
 Seeded project CG with issues CG-1 to CG-7 and six pull requests in
-contextguard-demo, designed per rule. Verified live: all six rules,
+vantiq-demo, designed per rule. Verified live: all six rules,
 Bitbucket consent and direct read on the dashboard, Confluence
 knowledge match, Teamwork Graph relationships returned and labelled,
 change detection across two analyses with a blocked label added

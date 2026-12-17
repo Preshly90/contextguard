@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Seed R-02/R-05 demo PRs (CG-6 blocked, CG-7 stale) in
-preshly90-dev/contextguard-demo. Idempotent: existing PRs by title are
+preshly90-dev/vantiq-demo. Idempotent: existing PRs by title are
 reused and verified, not recreated."""
 import json
 import sys
@@ -8,7 +8,7 @@ import sys
 import requests
 
 WS = "preshly90-dev"
-REPO = "contextguard-demo"
+REPO = "vantiq-demo"
 BASE = f"https://api.bitbucket.org/2.0/repositories/{WS}/{REPO}"
 EMAIL = "londonprecious02@gmail.com"
 TOKEN = open("/home/hatch/workspace/.forge-home/bitbucket-seed-token.txt").read().strip()

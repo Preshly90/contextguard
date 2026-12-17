@@ -26,7 +26,7 @@ import {
 
 const identity = {
   workspace: "preshly90-dev",
-  repository: "contextguard-demo",
+  repository: "vantiq-demo",
   pullRequestId: 3,
 };
 

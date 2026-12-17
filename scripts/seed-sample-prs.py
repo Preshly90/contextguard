@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Seed sample PRs in preshly90-dev/contextguard-demo for VANTIQ testing."""
+"""Seed sample PRs in preshly90-dev/vantiq-demo for VANTIQ testing."""
 import json
 import sys
 
 import requests
 
 WS = "preshly90-dev"
-REPO = "contextguard-demo"
+REPO = "vantiq-demo"
 BASE = f"https://api.bitbucket.org/2.0/repositories/{WS}/{REPO}"
 EMAIL = "londonprecious02@gmail.com"
 TOKEN = open("/home/hatch/workspace/.forge-home/bitbucket-seed-token.txt").read().strip()
@@ -175,7 +175,7 @@ b = "chore/update-dependencies"
 create_branch(b, sha)
 commit(b, "Update dependencies and tidy application config", {
     "config/app.config.json": """{
-  "appName": "contextguard-demo",
+  "appName": "vantiq-demo",
   "environment": "development",
   "features": {
     "betaDashboard": false,

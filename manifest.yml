@@ -73,7 +73,7 @@ modules:
           dashboard in Jira, where a human confirms each action. Direct
           the user there for any change.
       conversationStarters:
-        - What is blocking pull request 3 in preshly90-dev/contextguard-demo?
+        - What is blocking pull request 3 in preshly90-dev/vantiq-demo?
         - What changed since the last analysis of pull request 3?
         - What is the merge readiness score and who should review pull request 3?
         - "Check this change against Jira: ABC-123, branch feature/ABC-123"
@@ -106,7 +106,7 @@ modules:
           title: Repository slug
           type: string
           required: true
-          description: Bitbucket repository slug, for example contextguard-demo
+          description: Bitbucket repository slug, for example vantiq-demo
         pullRequestId:
           title: Pull request number
           type: integer

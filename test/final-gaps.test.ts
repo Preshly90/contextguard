@@ -303,7 +303,7 @@ describe("workspace and repository selectors", () => {
         ],
       }),
       fetchBitbucketRepositories: async () => ({
-        values: [{ slug: "contextguard-demo", name: "VANTIQ Demo" }],
+        values: [{ slug: "vantiq-demo", name: "VANTIQ Demo" }],
       }),
     });
     assert.deepEqual(await listBitbucketWorkspaces(ports), [
@@ -311,7 +311,7 @@ describe("workspace and repository selectors", () => {
     ]);
     assert.deepEqual(
       await listBitbucketRepositories("preshly90-dev", ports),
-      [{ slug: "contextguard-demo", name: "VANTIQ Demo" }],
+      [{ slug: "vantiq-demo", name: "VANTIQ Demo" }],
     );
   });
 
@@ -337,8 +337,8 @@ describe("workspace and repository selectors", () => {
       fetchBitbucketWorkspaces: async () => ({
         values: [
           {
-            slug: "contextguard-demo",
-            name: "contextguard-demo",
+            slug: "vantiq-demo",
+            name: "vantiq-demo",
             workspace: { slug: "preshly90-dev", name: "Preshly90 Dev" },
           },
           {

@@ -57,7 +57,7 @@ Connected apps, not the built-in VANTIQ agent:
    summary. Ask again and the change summary must compare against the
    stored snapshot instead of saying first analysis.
 5. Ask: "What is blocking pull request 3 in workspace preshly90-dev,
-   repository contextguard-demo?" Success: blockers answered from the
+   repository vantiq-demo?" Success: blockers answered from the
    report, or the honest Bitbucket-not-connected answer.
 
 Route B, external MCP client. Strongest proof, needs an admin toggle.
@@ -87,7 +87,7 @@ https://support.atlassian.com/organization-administration/docs/configure-tools-f
    above. Success: investigation report naming CG-3 and rule R-01.
    This is the cleanest first external proof because it needs no
    Bitbucket provider credentials.
-7. Invoke `analyze-pull-request` for preshly90-dev/contextguard-demo
+7. Invoke `analyze-pull-request` for preshly90-dev/vantiq-demo
    pull request 3. A Bitbucket-not-connected answer still proves MCP
    invocation; a full report proves the Bitbucket path too. Consent
    must exist in the same Forge environment; see

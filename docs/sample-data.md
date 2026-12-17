@@ -1,7 +1,7 @@
 # VANTIQ sample data
 
 Status: **seeded 13 Dec 2026.** All six pull requests below were
-created in preshly90-dev/contextguard-demo and verified by API
+created in preshly90-dev/vantiq-demo and verified by API
 read-back (title, source branch, state OPEN, changed files and commit
 messages). Nothing was merged.
 
@@ -9,22 +9,22 @@ Seeded PRs:
 
 - PR #1 CG-1 Add password reset flow, branch
   `feature/CG-1-password-reset`:
-  https://bitbucket.org/preshly90-dev/contextguard-demo/pull-requests/1
+  https://bitbucket.org/preshly90-dev/vantiq-demo/pull-requests/1
 - PR #2 Update dependencies and tidy config, branch
   `chore/update-dependencies`:
-  https://bitbucket.org/preshly90-dev/contextguard-demo/pull-requests/2
+  https://bitbucket.org/preshly90-dev/vantiq-demo/pull-requests/2
 - PR #3 CG-3 Migrate session storage to Redis, branch
   `feature/CG-3-session-redis`:
-  https://bitbucket.org/preshly90-dev/contextguard-demo/pull-requests/3
+  https://bitbucket.org/preshly90-dev/vantiq-demo/pull-requests/3
 - PR #4 CG-2 Add CSV export for reports, branch
   `feature/CG-2-csv-export`:
-  https://bitbucket.org/preshly90-dev/contextguard-demo/pull-requests/4
+  https://bitbucket.org/preshly90-dev/vantiq-demo/pull-requests/4
 - PR #5 CG-6 Add audit log export, branch
   `feature/CG-6-audit-log-export`:
-  https://bitbucket.org/preshly90-dev/contextguard-demo/pull-requests/5
+  https://bitbucket.org/preshly90-dev/vantiq-demo/pull-requests/5
 - PR #6 CG-7 Refactor billing calculations, branch
   `feature/CG-7-billing-refactor`:
-  https://bitbucket.org/preshly90-dev/contextguard-demo/pull-requests/6
+  https://bitbucket.org/preshly90-dev/vantiq-demo/pull-requests/6
 
 Earlier blocker, resolved: the first seed token was rejected by
 api.bitbucket.org (HTTP 401) because it had been copied truncated
@@ -52,7 +52,7 @@ Jira demo issues (one-atlas-lxky.atlassian.net, project CG):
 - CG-7 Refactor billing calculations. Acceptance: totals unchanged,
   tax rounding tests.
 
-## Seeded pull requests (preshly90-dev/contextguard-demo)
+## Seeded pull requests (preshly90-dev/vantiq-demo)
 
 ### 1. Clean, well linked: CG-1
 

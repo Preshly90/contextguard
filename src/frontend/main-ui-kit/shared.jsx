@@ -1610,7 +1610,7 @@ export function VantiqApp({ mode }) {
       <Label labelFor="repository">Repository</Label>
       <Textfield
         id="repository"
-        placeholder="e.g. contextguard-demo"
+        placeholder="e.g. vantiq-demo"
         value={repository}
         onChange={(event) => setRepository(event.target.value)}
       />

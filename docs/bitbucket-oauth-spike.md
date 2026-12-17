@@ -88,7 +88,7 @@ time remains after the demo video is safe.
    the UI, not chat):
    - Seed data: a Jira issue in a known project (for example a High
      priority, In Progress issue, plus a Blocked one) and a pull request
-     in `preshly90-dev/contextguard-demo` whose title/branch mention
+     in `preshly90-dev/vantiq-demo` whose title/branch mention
      those keys and which touches a `src/auth` path.
    - Open VANTIQ from the Jira Apps menu → Connect Bitbucket →
      approve consent → status shows connected.

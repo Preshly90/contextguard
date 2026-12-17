@@ -105,7 +105,7 @@ Note: this proves the `rovo:mcp` tools are invocable by an agent. It is distinct
 2. In an MCP client, add remote server `https://mcp.atlassian.com/forge/3052775c-f3df-42c7-90cc-fff838b50af0`. For Claude Code: `claude mcp add --transport http vantiq https://mcp.atlassian.com/forge/3052775c-f3df-42c7-90cc-fff838b50af0`, then authenticate via `/mcp` and approve the OAuth consent, selecting the demo site.
 3. List tools: success is `analyze-pull-request` and `analyze-supplied-context` appearing with their descriptions and input schemas.
 4. Invoke `analyze-supplied-context` with title "CG-3 Migrate session storage to Redis", branch "feature/CG-3-session-redis". Success is a findings payload naming CG-3 and rule R-01.
-5. Then invoke `analyze-pull-request` for preshly90-dev/contextguard-demo PR 3. This may return the honest "Bitbucket is not connected" result if external-auth consent does not carry into MCP invocation, the same behaviour seen in the Rovo agent. That still proves MCP invocation; the supplied-context result proves the analysis.
+5. Then invoke `analyze-pull-request` for preshly90-dev/vantiq-demo PR 3. This may return the honest "Bitbucket is not connected" result if external-auth consent does not carry into MCP invocation, the same behaviour seen in the Rovo agent. That still proves MCP invocation; the supplied-context result proves the analysis.
 
 Route B needs a desktop MCP client and an org-admin toggle. The account owns the demo site, so admin rights should be available, but this route cannot be done from the phone alone.
 
