@@ -1,15 +1,25 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  Badge,
+  Box,
   Button,
   Checkbox,
+  Code,
+  EmptyState,
   Heading,
   Inline,
   Label,
   LinkButton,
+  List,
+  ListItem,
+  LoadingButton,
   Lozenge,
+  ProgressBar,
   SectionMessage,
   Select,
+  Spinner,
   Stack,
+  Tag,
   Text,
   TextArea,
   Textfield,
@@ -34,6 +44,95 @@ import { invoke } from '@forge/bridge';
  * the only place `userConfirmed: true` is ever sent.
  */
 
+
+/* VANTIQ design system. Brand: navy #0B1030, teal #00B8B8,
+   cyan #19E3E3, amber #F5A623. UI Kit native styling only:
+   Box xcss with light/dark hex pairs, Atlassian tokens elsewhere,
+   so both Jira themes stay legible. */
+const BRAND = {
+  navy: { light: '#0B1030', dark: '#070B24' },
+  navySoft: { light: '#EEF1FF', dark: '#141A3D' },
+  tealSoft: { light: '#E6F7F7', dark: '#07332F' },
+  cyanSoft: { light: '#E8FBFB', dark: '#07303A' },
+  amberSoft: { light: '#FFF4DE', dark: '#3A2A08' },
+  surface: { light: '#FFFFFF', dark: '#171C33' },
+  teal: { light: '#00B8B8', dark: '#19E3E3' },
+  cyan: { light: '#19E3E3', dark: '#19E3E3' },
+  amber: { light: '#F5A623', dark: '#F5A623' },
+  navyBorder: { light: '#C9D2F2', dark: '#2B3566' },
+};
+
+function Card({ children, tone = 'surface', accent }) {
+  return (
+    <Box
+      xcss={{
+        backgroundColor: BRAND[tone] || BRAND.surface,
+        borderColor: accent ? BRAND[accent] : BRAND.navyBorder,
+        borderWidth: accent ? '2px' : '1px',
+        borderStyle: 'solid',
+        borderRadius: '12px',
+        padding: 'space.200',
+      }}
+    >
+      {children}
+    </Box>
+  );
+}
+
+function SectionTitle({ eyebrow, title, children }) {
+  return (
+    <Stack space="space.050">
+      {eyebrow ? (
+        <Text size="small" weight="bold" color="color.text.accent.teal.bolder">
+          {eyebrow}
+        </Text>
+      ) : null}
+      <Heading size="small">{title}</Heading>
+      {children ? <Text>{children}</Text> : null}
+    </Stack>
+  );
+}
+
+function MetricTile({ label, value, tone = 'navySoft' }) {
+  return (
+    <Box
+      xcss={{
+        backgroundColor: BRAND[tone],
+        borderColor: BRAND.navyBorder,
+        borderWidth: '1px',
+        borderStyle: 'solid',
+        borderRadius: '10px',
+        padding: 'space.150',
+        minWidth: '120px',
+      }}
+    >
+      <Stack space="space.025">
+        <Heading size="medium">{value}</Heading>
+        <Text size="small">{label}</Text>
+      </Stack>
+    </Box>
+  );
+}
+
+function LoadingState({ label }) {
+  return (
+    <Inline space="space.100" alignBlock="center">
+      <Spinner label={label} />
+      <Text>{label}</Text>
+    </Inline>
+  );
+}
+
+function ConfidenceMeter({ tier }) {
+  const value = tier === 'confirmed' ? 1 : tier === 'strong' ? 0.72 : 0.42;
+  return (
+    <Stack space="space.025">
+      <Text size="small">Evidence confidence: {tier}</Text>
+      <ProgressBar value={value} ariaLabel={`Evidence confidence ${tier}`} />
+    </Stack>
+  );
+}
+
 const SEVERITY_APPEARANCE = {
   high: 'removed',
   medium: 'inprogress',
@@ -43,6 +142,7 @@ const SEVERITY_APPEARANCE = {
 
 function Findings({ result }) {
   if (!result) return null;
+  if (result.status !== 'ok' && result.status !== 'needs-bitbucket-authorisation') return null;
   if (result.status === 'needs-bitbucket-authorisation') {
     return (
       <SectionMessage appearance="warning" title="Bitbucket not connected">
@@ -50,28 +150,41 @@ function Findings({ result }) {
       </SectionMessage>
     );
   }
+  const highCount = result.findings.filter(
+    (finding) => finding.severity === 'high',
+  ).length;
   return (
-    <Stack space="space.150">
-      <Heading size="small">
-        {result.pullRequest.id > 0
+    <Card tone="navySoft" accent="teal">
+    <Stack space="space.200">
+      <SectionTitle eyebrow="RISK FINDINGS" title={
+        result.pullRequest.id > 0
           ? `Pull request #${result.pullRequest.id}: ${result.pullRequest.title}`
-          : result.pullRequest.title}
-      </Heading>
+          : result.pullRequest.title
+      } />
+      <Inline space="space.100" shouldWrap>
+        <MetricTile label="Findings" value={String(result.findings.length)} tone="surface" />
+        <MetricTile label="High severity" value={String(highCount)} tone="amberSoft" />
+        <MetricTile label="Linked issues" value={String(result.correlatedIssueKeys.length)} tone="tealSoft" />
+      </Inline>
       {result.correlatedIssueKeys.length > 0 ? (
-        <Text>
-          Linked Jira issues:{' '}
-          {result.correlatedIssueKeys.map((entry) => entry.key).join(', ')}
-        </Text>
+        <Inline space="space.075" shouldWrap alignBlock="center">
+          <Text weight="bold">Linked Jira issues</Text>
+          {result.correlatedIssueKeys.map((entry) => (
+            <Tag key={entry.key} text={entry.key} color="teal" />
+          ))}
+        </Inline>
       ) : (
         <Text>No Jira issue keys were found.</Text>
       )}
       {result.findings.length === 0 ? (
-        <SectionMessage appearance="success" title="No findings">
-          <Text>No delivery-risk findings for this change.</Text>
-        </SectionMessage>
+        <EmptyState
+          header="No findings"
+          description="No delivery-risk findings for this change. The linked context checks out."
+        />
       ) : (
         result.findings.map((finding) => (
-          <Stack key={finding.id} space="space.050">
+          <Card key={finding.id} tone="surface" accent={finding.severity === 'high' ? 'amber' : 'teal'}>
+          <Stack space="space.100">
             <Inline space="space.100">
               <Lozenge appearance={SEVERITY_APPEARANCE[finding.severity]}>
                 {finding.severity}
@@ -89,9 +202,15 @@ function Findings({ result }) {
                   {finding.confidenceTier} confidence
                 </Lozenge>
               ) : null}
-              <Text>{finding.summary}</Text>
+              <Badge appearance={finding.severity === 'high' ? 'danger' : 'information'}>
+                {finding.id.split(':')[0]}
+              </Badge>
             </Inline>
+            <Heading size="xsmall">{finding.summary}</Heading>
             <Text>{finding.reason}</Text>
+            {finding.confidenceTier ? (
+              <ConfidenceMeter tier={finding.confidenceTier} />
+            ) : null}
             {finding.confidenceBasis ? (
               <Text>
                 Confidence basis ({finding.confidenceTier}):{' '}
@@ -100,7 +219,9 @@ function Findings({ result }) {
                 supports it.
               </Text>
             ) : null}
-            <Text>Recommendation: {finding.recommendation}</Text>
+            <Card tone="tealSoft">
+              <Text>Recommendation: {finding.recommendation}</Text>
+            </Card>
             {finding.evidence.map((evidence) =>
               evidence.url ? (
                 <LinkButton key={`${finding.id}-${evidence.recordId}`} href={evidence.url}>
@@ -109,18 +230,100 @@ function Findings({ result }) {
               ) : null,
             )}
           </Stack>
+          </Card>
         ))
       )}
-      {result.warnings.map((warning) => (
-        <SectionMessage key={warning} appearance="warning">
+      {result.warnings.map((warning, index) => (
+        <SectionMessage key={`${warning}-${index}`} appearance="warning" title="Heads up">
           <Text>{warning}</Text>
         </SectionMessage>
       ))}
     </Stack>
+    </Card>
   );
 }
 
 
+
+
+function IntelligencePanel({ result }) {
+  const [step, setStep] = useState(0);
+  if (!result || result.status !== 'ok' || !result.intelligence) return null;
+  const intel = result.intelligence;
+  const readiness = intel.mergeReadiness;
+  const replay = intel.timelineReplay || [];
+  const current = replay[Math.min(step, Math.max(0, replay.length - 1))];
+  return (
+    <Stack space="space.200">
+      <Card tone="navySoft" accent={readiness.grade === 'ready' ? 'teal' : 'amber'}>
+        <Stack space="space.150">
+          <SectionTitle eyebrow="MERGE READINESS SCORE" title={`${readiness.score}/100 — ${readiness.label}`} />
+          <ProgressBar value={readiness.score / 100} ariaLabel={`Merge readiness ${readiness.score} of 100`} />
+          <Inline space="space.100" shouldWrap>
+            <MetricTile label="Score" value={String(readiness.score)} tone="surface" />
+            <MetricTile label="Blockers" value={String(readiness.blockers.length)} tone="amberSoft" />
+            <MetricTile label="Blast radius" value={intel.blastRadius.level} tone="cyanSoft" />
+          </Inline>
+          {readiness.factors.length === 0 ? <Text>No deductions. No findings reduced the score.</Text> :
+            readiness.factors.map((factor, i) => (
+              <Inline key={`${factor.label}-${i}`} space="space.075" alignBlock="center">
+                <Badge appearance="warning">{factor.points}</Badge><Text size="small">{factor.label}</Text>
+              </Inline>
+            ))}
+        </Stack>
+      </Card>
+      <Card tone="surface" accent="cyan">
+        <Stack space="space.150">
+          <SectionTitle eyebrow="BLAST RADIUS MAP" title={`${intel.blastRadius.level} radius`}>{intel.blastRadius.summary}</SectionTitle>
+          <Inline space="space.075" shouldWrap>
+            {intel.blastRadius.nodes.map((node) => <Tag key={node.id} text={`${node.type}: ${node.label}`} color={node.type === 'sensitive-area' ? 'yellow' : 'teal'} />)}
+          </Inline>
+          <List>
+            {intel.blastRadius.edges.map((edge, i) => (
+              <ListItem key={`${edge.from}-${edge.to}-${i}`}><Text size="small"><Code>{edge.from}</Code> {edge.relation} <Code>{edge.to}</Code></Text></ListItem>
+            ))}
+          </List>
+        </Stack>
+      </Card>
+      <Card tone="cyanSoft">
+        <Stack space="space.150">
+          <SectionTitle eyebrow="RISK TIMELINE REPLAY" title="Replay the evidence" />
+          {current ? (
+            <Card tone="surface">
+              <Stack space="space.050">
+                <Inline space="space.075" alignBlock="center">
+                  <Badge appearance="information">{current.step}</Badge>
+                  <Lozenge appearance="accent-teal">{current.kind}</Lozenge>
+                  <Code>{current.at}</Code>
+                </Inline>
+                <Text>{current.label}</Text>
+                <Text size="small">Step {current.step} of {replay.length}</Text>
+              </Stack>
+            </Card>
+          ) : <EmptyState header="No timeline events" description="No timestamped evidence to replay." />}
+          <Inline space="space.100">
+            <Button isDisabled={step <= 0} onClick={() => setStep(step - 1)}>Previous</Button>
+            <Button isDisabled={step >= replay.length - 1} onClick={() => setStep(step + 1)}>Next</Button>
+          </Inline>
+        </Stack>
+      </Card>
+      <Card tone="tealSoft" accent="teal">
+        <Stack space="space.150">
+          <SectionTitle eyebrow="SMART REVIEWER ROUTING" title="Who should review" />
+          {intel.reviewerRouting.map((route) => (
+            <Card key={route.role} tone="surface">
+              <Inline space="space.075" shouldWrap alignBlock="center">
+                <Lozenge appearance={route.priority === 'required' ? 'warning' : 'information'}>{route.priority}</Lozenge>
+                <Text weight="bold">{route.role}</Text>
+              </Inline>
+              <Text size="small">{route.reason} Evidence: {route.evidence}.</Text>
+            </Card>
+          ))}
+        </Stack>
+      </Card>
+    </Stack>
+  );
+}
 
 /**
  * Engineering investigation and decision-support report. Same
@@ -132,8 +335,11 @@ function InvestigationReport({ result, decisions }) {
   if (!result || result.status !== 'ok' || !result.report) return null;
   const report = result.report;
   return (
-    <Stack space="space.150">
-      <Heading size="small">Incident Room — investigation report</Heading>
+    <Card tone="surface" accent="cyan">
+    <Stack space="space.200">
+      <SectionTitle eyebrow="VANTIQ INCIDENT ROOM" title="Investigation report">
+        Evidence, changes and next actions for this change, in one place.
+      </SectionTitle>
       <Stack space="space.050">
         <Text>
           Pull request summary: {report.pullRequestSummary.title} (
@@ -145,33 +351,41 @@ function InvestigationReport({ result, decisions }) {
         </Text>
       </Stack>
       <Stack space="space.050">
-        <Heading size="small">Linked Jira issues and current states</Heading>
+        <SectionTitle eyebrow="JIRA" title="Linked issues and current states" />
         {report.linkedIssues.length === 0 ? (
           <Text>{report.linkedIssuesMessage}</Text>
         ) : (
           report.linkedIssues.map((issue) => (
-            <Text key={issue.key}>
-              {issue.key}: {issue.summary} Status: {issue.status}
-              {issue.blocked ? ' (blocked)' : ''}. Priority:{' '}
-              {issue.priority}. Last updated {issue.updatedAt}.
-            </Text>
+            <Card key={issue.key} tone={issue.blocked ? 'amberSoft' : 'navySoft'} accent={issue.blocked ? 'amber' : undefined}>
+              <Stack space="space.050">
+                <Inline space="space.075" shouldWrap alignBlock="center">
+                  <Tag text={issue.key} color="blue" />
+                  <Lozenge appearance={issue.blocked ? 'removed' : 'inprogress'}>{issue.status}</Lozenge>
+                  {issue.blocked ? <Lozenge appearance="warning">blocked</Lozenge> : null}
+                  <Text weight="bold">{issue.summary}</Text>
+                </Inline>
+                <Text size="small">Priority {issue.priority}. Last updated {issue.updatedAt}.</Text>
+              </Stack>
+            </Card>
           ))
         )}
       </Stack>
       <Stack space="space.050">
-        <Heading size="small">Evidence timeline</Heading>
+        <SectionTitle eyebrow="EVIDENCE" title="Evidence timeline" />
         {report.evidenceTimeline.length === 0 ? (
           <Text>{report.evidenceTimelineMessage}</Text>
         ) : (
-          report.evidenceTimeline.map((event, index) => (
-            <Text key={`${event.at}-${index}`}>
-              {event.at} [{event.source}] {event.label}
-            </Text>
-          ))
+          <List>
+            {report.evidenceTimeline.map((event, index) => (
+              <ListItem key={`${event.at}-${index}`}>
+                <Text><Code>{event.at}</Code> [{event.source}] {event.label}</Text>
+              </ListItem>
+            ))}
+          </List>
         )}
       </Stack>
       <Stack space="space.050">
-        <Heading size="small">What changed since the last analysis</Heading>
+        <SectionTitle eyebrow="CHANGE DETECTION" title="What changed since the last analysis" />
         <Text>{report.changes.message}</Text>
         {report.changes.changes.map((change) => (
           <Text key={`${change.type}-${change.subject}`}>
@@ -180,12 +394,15 @@ function InvestigationReport({ result, decisions }) {
         ))}
       </Stack>
       <Stack space="space.050">
-        <Heading size="small">Files and sensitive paths affected</Heading>
+        <SectionTitle eyebrow="SENSITIVE PATHS" title="Files and sensitive paths affected" />
         <Text>{report.filesAndSensitivePaths.message}</Text>
         {report.filesAndSensitivePaths.sensitivePaths.map((entry) => (
-          <Text key={entry.criticalPath}>
-            {entry.criticalPath}: {entry.files.join(', ')}
-          </Text>
+          <Card key={entry.criticalPath} tone="amberSoft" accent="amber">
+            <Stack space="space.050">
+              <Inline space="space.075" alignBlock="center"><Lozenge appearance="warning">sensitive</Lozenge><Code>{entry.criticalPath}</Code></Inline>
+              <Text size="small">{entry.files.join(', ')}</Text>
+            </Stack>
+          </Card>
         ))}
         {report.filesAndSensitivePaths.changedFiles.length > 0 ? (
           <Text>
@@ -195,18 +412,18 @@ function InvestigationReport({ result, decisions }) {
         ) : null}
       </Stack>
       <Stack space="space.050">
-        <Heading size="small">Recommended next actions</Heading>
-        {report.recommendedNextActions.map((action) => (
-          <Text key={action}>{action}</Text>
-        ))}
+        <SectionTitle eyebrow="NEXT STEPS" title="Recommended next actions" />
+        <List>
+          {report.recommendedNextActions.map((action) => (
+            <ListItem key={action}><Text>{action}</Text></ListItem>
+          ))}
+        </List>
       </Stack>
       <Stack space="space.050">
-        <Heading size="small">
-          Reviewer decisions and resolution status
-        </Heading>
+<SectionTitle eyebrow="DECISIONS" title="Reviewer decisions and resolution status" />
         {decisions && decisions.length > 0 ? (
-          decisions.map((decision) => (
-            <Text key={decision}>Confirmed: {decision}</Text>
+          decisions.map((decision, index) => (
+            <Text key={`${decision}-${index}`}>Confirmed: {decision}</Text>
           ))
         ) : (
           <Text>
@@ -222,6 +439,7 @@ function InvestigationReport({ result, decisions }) {
         )}
       </Stack>
     </Stack>
+    </Card>
   );
 }
 
@@ -233,11 +451,13 @@ function InvestigationReport({ result, decisions }) {
 function Knowledge({ result }) {
   if (!result || result.status !== 'ok') return null;
   return (
-    <Stack space="space.100">
-      <Heading size="small">Related Confluence knowledge</Heading>
+    <Card tone="cyanSoft">
+    <Stack space="space.150">
+      <SectionTitle eyebrow="CONFLUENCE" title="Related knowledge" />
       {result.knowledge && result.knowledge.length > 0 ? (
         result.knowledge.map((page) => (
-          <Stack key={page.id} space="space.050">
+          <Card key={page.id} tone="surface">
+          <Stack space="space.050">
             <LinkButton href={page.url}>{page.title}</LinkButton>
             <Text>
               {page.spaceName ? `Space: ${page.spaceName}. ` : ''}
@@ -247,11 +467,13 @@ function Knowledge({ result }) {
             </Text>
             {page.excerpt ? <Text>{page.excerpt}</Text> : null}
           </Stack>
+          </Card>
         ))
       ) : (
-        <Text>{result.knowledgeMessage}</Text>
+        <EmptyState header="No related pages" description={result.knowledgeMessage} />
       )}
     </Stack>
+    </Card>
   );
 }
 
@@ -267,21 +489,28 @@ function ConnectedContext({ result }) {
   }
   const context = result.connectedContext;
   return (
-    <Stack space="space.100">
-      <Heading size="small">
-        {context.source === 'teamwork-graph'
-          ? 'Connected context (Teamwork Graph)'
-          : 'Connected context'}
-      </Heading>
+    <Card tone="navySoft">
+    <Stack space="space.150">
+      <SectionTitle
+        eyebrow={context.source === 'teamwork-graph' ? 'TEAMWORK GRAPH' : 'CONNECTED CONTEXT'}
+        title={context.source === 'teamwork-graph' ? 'Connected context (Teamwork Graph)' : 'Connected context'}
+      />
       <Text>{context.message}</Text>
-      {context.relationships.map((relationship) => (
-        <Text key={relationship.id}>
-          {relationship.fromType}: {relationship.fromLabel}{' '}
-          {relationship.relation} {relationship.toType}:{' '}
-          {relationship.toLabel}
-        </Text>
+      {context.relationships.length === 0 ? (
+        <EmptyState header="No relationships returned" description="Nothing was invented to fill this space." />
+      ) : context.relationships.map((relationship) => (
+        <Card key={relationship.id} tone="surface">
+          <Inline space="space.075" shouldWrap alignBlock="center">
+            <Lozenge appearance="information">{relationship.fromType}</Lozenge>
+            <Text weight="bold">{relationship.fromLabel}</Text>
+            <Lozenge appearance="accent-teal">{relationship.relation}</Lozenge>
+            <Lozenge appearance="information">{relationship.toType}</Lozenge>
+            <Text weight="bold">{relationship.toLabel}</Text>
+          </Inline>
+        </Card>
       ))}
     </Stack>
+    </Card>
   );
 }
 
@@ -354,17 +583,20 @@ function ResolutionActions({ result, onDecision }) {
   };
 
   return (
-    <Stack space="space.100">
-      <Heading size="small">Help resolve</Heading>
-      <Text>
+    <Card tone="surface" accent="teal">
+    <Stack space="space.150">
+      <SectionTitle eyebrow="HELP RESOLVE" title="Confirmed Jira actions">
         Confirmed actions run as you in Jira. Nothing happens without
         your confirmation here.
-      </Text>
+      </SectionTitle>
       {result.issues.map((issue) => (
-        <Stack key={issue.key} space="space.050">
-          <Text>
-            {issue.key}: {issue.summary} ({issue.status})
-          </Text>
+        <Card key={issue.key} tone="navySoft">
+        <Stack space="space.100">
+          <Inline space="space.075" shouldWrap alignBlock="center">
+            <Tag text={issue.key} color="blue" />
+            <Lozenge appearance="inprogress">{issue.status}</Lozenge>
+            <Text weight="bold">{issue.summary}</Text>
+          </Inline>
           {done[`comment:${issue.key}`] ? (
             <Text>{done[`comment:${issue.key}`]}</Text>
           ) : confirming === `comment:${issue.key}` ? (
@@ -426,13 +658,15 @@ function ResolutionActions({ result, onDecision }) {
             </Button>
           )}
         </Stack>
+        </Card>
       ))}
       {error ? (
-        <SectionMessage appearance="error">
+        <SectionMessage appearance="error" title="Action failed">
           <Text>{error}</Text>
         </SectionMessage>
       ) : null}
     </Stack>
+    </Card>
   );
 }
 
@@ -446,6 +680,8 @@ function IntelligenceSummary({ sessionResults, defaultProjectKey, staleDays }) {
   const [project, setProject] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const repoRequestRef = useRef(0);
+  const [resultSeq, setResultSeq] = useState(0);
 
   const bySeverity = {};
   const byRule = {};
@@ -475,8 +711,14 @@ function IntelligenceSummary({ sessionResults, defaultProjectKey, staleDays }) {
   };
 
   return (
-    <Stack space="space.100">
-      <Heading size="small">Engineering intelligence summary</Heading>
+    <Card tone="navySoft" accent="cyan">
+    <Stack space="space.150">
+      <SectionTitle eyebrow="ENGINEERING INTELLIGENCE" title="Summary" />
+      <Inline space="space.100" shouldWrap>
+        <MetricTile label="Changes checked this session" value={String(sessionResults.length)} tone="surface" />
+        <MetricTile label="Findings this session" value={String(findings)} tone="amberSoft" />
+        <MetricTile label="Rules triggered" value={String(Object.keys(byRule).length)} tone="tealSoft" />
+      </Inline>
       <Text>
         This session only: {sessionResults.length}{' '}
         change(s) checked, {findings} finding(s)
@@ -495,19 +737,22 @@ function IntelligenceSummary({ sessionResults, defaultProjectKey, staleDays }) {
       <Label labelFor="summary-project-key">Project key for live summary</Label>
       <Textfield
         id="summary-project-key"
+        placeholder="e.g. CG"
         value={projectKey}
         onChange={(event) => setProjectKey(event.target.value)}
       />
-      <Button isDisabled={busy} onClick={loadProject}>
+      <LoadingButton appearance="primary" isLoading={busy} isDisabled={busy} onClick={loadProject}>
         Load live project summary
-      </Button>
+      </LoadingButton>
       {project ? (
         <Stack space="space.050">
           <Text>{project.message}</Text>
-          <Text>
-            Open: {project.open}. Done: {project.done}. Blocked:{' '}
-            {project.blocked}. Stale: {project.stale}.
-          </Text>
+          <Inline space="space.100" shouldWrap>
+            <MetricTile label="Open" value={String(project.open)} tone="surface" />
+            <MetricTile label="Done" value={String(project.done)} tone="tealSoft" />
+            <MetricTile label="Blocked" value={String(project.blocked)} tone="amberSoft" />
+            <MetricTile label="Stale" value={String(project.stale)} tone="cyanSoft" />
+          </Inline>
           <Text>
             By status:{' '}
             {project.byStatus
@@ -516,19 +761,24 @@ function IntelligenceSummary({ sessionResults, defaultProjectKey, staleDays }) {
             .
           </Text>
           {project.attention.map((issue) => (
-            <Text key={issue.key}>
-              {issue.key}: {issue.summary} ({issue.status}) needs
-              attention: {issue.reasons.join(', ')}.
-            </Text>
+            <Card key={issue.key} tone="amberSoft" accent="amber">
+              <Inline space="space.075" shouldWrap alignBlock="center">
+                <Tag text={issue.key} color="yellow" />
+                <Lozenge appearance="warning">{issue.status}</Lozenge>
+                <Text weight="bold">{issue.summary}</Text>
+              </Inline>
+              <Text size="small">Needs attention: {issue.reasons.join(', ')}.</Text>
+            </Card>
           ))}
         </Stack>
       ) : null}
       {error ? (
-        <SectionMessage appearance="error">
+        <SectionMessage appearance="error" title="Summary failed">
           <Text>{error}</Text>
         </SectionMessage>
       ) : null}
     </Stack>
+    </Card>
   );
 }
 
@@ -578,7 +828,8 @@ function FollowUp({ result, defaultProjectKey, onDecision }) {
       }
     };
     return (
-      <Stack space="space.100">
+      <Card tone="tealSoft" accent="teal">
+      <Stack space="space.150">
         <SectionMessage appearance="success" title="Follow-up created">
           {created.url ? (
             <Text>
@@ -596,7 +847,7 @@ function FollowUp({ result, defaultProjectKey, onDecision }) {
           <Text>
             {created.key} linked to {linked.join(', ')}.
           </Text>
-        ) : originalKeys.length > 0 ? (
+        ) : originalKeys.length > 0 && created.key && !created.key.startsWith('(') ? (
           linkConfirming ? (
             <>
               <Text>
@@ -624,11 +875,12 @@ function FollowUp({ result, defaultProjectKey, onDecision }) {
           )
         ) : null}
         {error ? (
-          <SectionMessage appearance="error">
+          <SectionMessage appearance="error" title="Linking failed">
             <Text>{error}</Text>
           </SectionMessage>
         ) : null}
       </Stack>
+      </Card>
     );
   }
 
@@ -687,19 +939,23 @@ function FollowUp({ result, defaultProjectKey, onDecision }) {
   };
 
   return (
-    <Stack space="space.100">
-      <Heading size="small">Follow-up issue</Heading>
+    <Card tone="surface" accent="amber">
+    <Stack space="space.150">
+      <SectionTitle eyebrow="FOLLOW-UP" title="Create a follow-up issue">
+        Preview, edit, then confirm. Nothing is created until you confirm.
+      </SectionTitle>
       <Label labelFor="project-key">Project key</Label>
       <Textfield
         id="project-key"
+        placeholder="e.g. CG"
         value={projectKey}
         isDisabled={creating}
         onChange={(event) => setProjectKey(event.target.value)}
       />
       {!previewLoaded ? (
-        <Button isDisabled={previewBusy} onClick={loadPreview}>
-          {previewBusy ? 'Preparing preview…' : 'Preview and edit follow-up'}
-        </Button>
+        <LoadingButton isLoading={previewBusy} isDisabled={previewBusy} onClick={loadPreview}>
+          Preview and edit follow-up
+        </LoadingButton>
       ) : (
         <>
           <Text>
@@ -709,6 +965,7 @@ function FollowUp({ result, defaultProjectKey, onDecision }) {
           <Label labelFor="follow-up-summary">Summary</Label>
           <Textfield
             id="follow-up-summary"
+        placeholder="Follow-up summary"
             value={summary}
             isDisabled={creating}
             onChange={(event) => setSummary(event.target.value)}
@@ -716,6 +973,7 @@ function FollowUp({ result, defaultProjectKey, onDecision }) {
           <Label labelFor="follow-up-description">Description</Label>
           <TextArea
             id="follow-up-description"
+        placeholder="What needs to happen, and why"
             value={description}
             isDisabled={creating}
             onChange={(event) => setDescription(event.target.value)}
@@ -723,6 +981,7 @@ function FollowUp({ result, defaultProjectKey, onDecision }) {
           <Label labelFor="follow-up-type">Issue type</Label>
           <Textfield
             id="follow-up-type"
+        placeholder="Task"
             value={issueType}
             isDisabled={creating}
             onChange={(event) => setIssueType(event.target.value)}
@@ -752,11 +1011,12 @@ function FollowUp({ result, defaultProjectKey, onDecision }) {
         </>
       )}
       {error ? (
-        <SectionMessage appearance="error">
+        <SectionMessage appearance="error" title="Follow-up failed">
           <Text>{error}</Text>
         </SectionMessage>
       ) : null}
     </Stack>
+    </Card>
   );
 }
 
@@ -782,32 +1042,38 @@ function AuditLog() {
     }
   };
   return (
-    <Stack space="space.100">
-      <Heading size="small">Confirmed action audit log</Heading>
+    <Card tone="surface">
+    <Stack space="space.150">
+      <SectionTitle eyebrow="AUDIT LOG" title="Confirmed actions" />
       <Text>
         Every action a human confirms here is recorded with its time,
         issue keys and finding ids. Latest 50 entries are kept.
       </Text>
-      <Button isDisabled={busy} onClick={load}>
-        {busy ? 'Loading…' : 'Load audit log'}
-      </Button>
+      <LoadingButton isLoading={busy} isDisabled={busy} onClick={load}>
+        Load audit log
+      </LoadingButton>
       {entries !== null && entries.length === 0 ? (
-        <Text>No confirmed actions have been recorded yet.</Text>
+        <EmptyState header="No confirmed actions yet" description="Actions you confirm here will be recorded with their time and outcome." />
       ) : null}
       {(entries || []).map((entry) => (
-        <Text key={entry.id}>
-          {entry.at} [{entry.action}] {entry.outcome}
-          {entry.findingIds && entry.findingIds.length > 0
-            ? ` Findings: ${entry.findingIds.join(', ')}.`
-            : ''}
-        </Text>
+        <Card key={entry.id} tone="navySoft">
+          <Inline space="space.075" shouldWrap alignBlock="center">
+            <Code>{entry.at}</Code>
+            <Lozenge appearance="accent-teal">{entry.action}</Lozenge>
+            <Text>{entry.outcome}</Text>
+          </Inline>
+          {entry.findingIds && entry.findingIds.length > 0 ? (
+            <Text size="small">Findings: {entry.findingIds.join(', ')}.</Text>
+          ) : null}
+        </Card>
       ))}
       {error ? (
-        <SectionMessage appearance="error">
+        <SectionMessage appearance="error" title="Audit log failed">
           <Text>{error}</Text>
         </SectionMessage>
       ) : null}
     </Stack>
+    </Card>
   );
 }
 
@@ -876,10 +1142,12 @@ export function VantiqApp({ mode }) {
   }, [status]);
 
   const loadRepositories = (slug) => {
+    const requestId = ++repoRequestRef.current;
     setRepositoryListState('loading');
     setRepositoryListError(null);
     invoke('listBitbucketRepositories', { workspace: slug })
       .then((response) => {
+        if (repoRequestRef.current !== requestId) return;
         setRepositories(response.repositories || []);
         if (response.needsAuthorisation) {
           setRepositoryListState('needs-authorisation');
@@ -891,6 +1159,7 @@ export function VantiqApp({ mode }) {
         }
       })
       .catch((err) => {
+        if (repoRequestRef.current !== requestId) return;
         setRepositories([]);
         setRepositoryListState('error');
         setRepositoryListError(
@@ -901,6 +1170,7 @@ export function VantiqApp({ mode }) {
 
   const chooseWorkspace = (slug) => {
     setWorkspace(slug);
+    setRepository('');
     setRepositories([]);
     setRepositoryListState('idle');
   };
@@ -928,6 +1198,8 @@ export function VantiqApp({ mode }) {
     setError(null);
     try {
       const response = await invoke(name, payload);
+      setDecisions([]);
+      setResultSeq((prev) => prev + 1);
       setResult(response);
       if (response && response.status === 'ok') {
         // Session-only dashboard counts. Snapshots are stored server-side.
@@ -957,22 +1229,46 @@ export function VantiqApp({ mode }) {
   };
 
   // Blank means "use the backend default"; invalid values fall back there too.
+  const staleDaysNumber = Number(staleDays);
   const staleDaysValue =
-    staleDays.trim() === '' ? undefined : Number(staleDays);
+    staleDays.trim() === '' || !Number.isFinite(staleDaysNumber)
+      ? undefined
+      : Math.min(365, Math.max(0, Math.trunc(staleDaysNumber)));
 
   return (
     <Stack space="space.200">
-      <Heading size="medium">VANTIQ</Heading>
-      <Text>
-        A clearer view of engineering risk.
-      </Text>
-      <Text>
-        The VANTIQ Incident Room connects development activity in
-        Bitbucket, project issues in Jira and organisational knowledge
-        in Confluence to identify and explain delivery risk, then help
-        resolve it with confirmed Jira actions. Findings flag missing
-        context for a reviewer; they never claim a change is unsafe.
-      </Text>
+      <Box xcss={{ backgroundColor: BRAND.navy, borderColor: BRAND.teal, borderWidth: '2px', borderStyle: 'solid', borderRadius: '16px', padding: 'space.300' }}>
+        <Stack space="space.150">
+          <Inline space="space.100" shouldWrap alignBlock="center">
+            <Lozenge appearance="accent-teal">ENGINEERING INTELLIGENCE</Lozenge>
+            <Lozenge appearance="warning">{mode === 'panel' ? 'ISSUE PANEL' : 'INCIDENT ROOM'}</Lozenge>
+            {status ? (
+              <Lozenge appearance={status.bitbucketConnected ? 'success' : 'warning'}>
+                {status.bitbucketConnected ? 'Bitbucket connected' : 'Bitbucket not connected'}
+              </Lozenge>
+            ) : <Lozenge appearance="information">Checking connection</Lozenge>}
+          </Inline>
+          <Heading size="xlarge" color="color.text.inverse">VANTIQ</Heading>
+          <Text size="large" weight="bold" color="color.text.inverse">
+            A clearer view of engineering risk.
+          </Text>
+          <Text color="color.text.inverse">
+            The VANTIQ Incident Room connects development activity in
+            Bitbucket, project issues in Jira and organisational knowledge
+            in Confluence to identify and explain delivery risk, then help
+            resolve it with confirmed Jira actions. Findings flag missing
+            context for a reviewer; they never claim a change is unsafe.
+          </Text>
+          <Inline space="space.075" shouldWrap>
+            <Tag text="Jira" color="blue" />
+            <Tag text="Bitbucket" color="teal" />
+            <Tag text="Confluence" color="purple" />
+            <Tag text="Rovo" color="green" />
+            <Tag text="MCP" color="yellow" />
+            <Tag text="Teamwork Graph" color="grey" />
+          </Inline>
+        </Stack>
+      </Box>
 
       {status && !status.bitbucketConnected ? (
         <SectionMessage appearance="information" title="Bitbucket">
@@ -981,15 +1277,27 @@ export function VantiqApp({ mode }) {
             requests, or use the supplied-context check below without it.
           </Text>
           {status.bitbucketError ? <Text>{status.bitbucketError}</Text> : null}
-          <Button onClick={() => run('connectBitbucket', {})}>
+          <LoadingButton appearance="primary" isLoading={busy} isDisabled={busy} onClick={async () => {
+            setBusy(true); setError(null);
+            try {
+              const response = await invoke('connectBitbucket', {});
+              setStatus({ bitbucketConnected: Boolean(response && response.bitbucketConnected) });
+            } catch (err) {
+              setError(err instanceof Error ? err.message : 'Connect failed.');
+            } finally { setBusy(false); }
+          }}>
             Connect Bitbucket
-          </Button>
+          </LoadingButton>
         </SectionMessage>
       ) : null}
 
+      <Card tone="surface">
+      <Stack space="space.150">
+      <SectionTitle eyebrow="ANALYSIS SETTINGS" title="How checks run" />
       <Label labelFor="stale-days">Stale after (days)</Label>
       <Textfield
         id="stale-days"
+        placeholder="14"
         value={staleDays}
         onChange={(event) => setStaleDays(event.target.value)}
       />
@@ -1009,8 +1317,14 @@ export function VantiqApp({ mode }) {
         flagged. Turn it off if your team does not require a work item
         on every change.
       </Text>
+      </Stack>
+      </Card>
 
-      <Heading size="small">Analyse a Bitbucket pull request</Heading>
+      <Card tone="surface" accent="teal">
+      <Stack space="space.150">
+      <SectionTitle eyebrow="LIVE ANALYSIS" title="Analyse a Bitbucket pull request">
+        Pick a workspace and repository, or type them. Manual entry always works.
+      </SectionTitle>
       {recentSelections.length > 0 ? (
         <Stack space="space.050">
           <Text>Recent selections this session:</Text>
@@ -1031,7 +1345,7 @@ export function VantiqApp({ mode }) {
         <>
           <Label labelFor="workspace-select">Workspace selector</Label>
           {workspaceListState === 'loading' ? (
-            <Text>Loading workspaces from Bitbucket…</Text>
+            <LoadingState label="Loading workspaces from Bitbucket" />
           ) : workspaceListState === 'needs-authorisation' ? (
             <Text>
               Bitbucket authorisation is needed before workspaces can
@@ -1046,7 +1360,7 @@ export function VantiqApp({ mode }) {
                   Type the workspace below instead.
                 </Text>
               </SectionMessage>
-              <Button onClick={loadWorkspaces}>Retry workspace list</Button>
+              <Button onClick={loadWorkspaces} iconBefore="refresh">Retry workspace list</Button>
             </>
           ) : workspaces.length === 0 ? (
             <Text>
@@ -1075,7 +1389,7 @@ export function VantiqApp({ mode }) {
           {workspace.trim().length < 2 ? (
             <Text>Choose or type a workspace first.</Text>
           ) : repositoryListState === 'loading' ? (
-            <Text>Loading repositories from Bitbucket…</Text>
+            <LoadingState label="Loading repositories from Bitbucket" />
           ) : repositoryListState === 'needs-authorisation' ? (
             <Text>
               Bitbucket authorisation is needed before repositories
@@ -1128,23 +1442,27 @@ export function VantiqApp({ mode }) {
       <Label labelFor="workspace">Workspace</Label>
       <Textfield
         id="workspace"
+        placeholder="e.g. preshly90-dev"
         value={workspace}
         onChange={(event) => setWorkspace(event.target.value)}
       />
       <Label labelFor="repository">Repository</Label>
       <Textfield
         id="repository"
+        placeholder="e.g. contextguard-demo"
         value={repository}
         onChange={(event) => setRepository(event.target.value)}
       />
       <Label labelFor="pull-request-number">Pull request number</Label>
       <Textfield
         id="pull-request-number"
+        placeholder="e.g. 3"
         value={pullRequestId}
         onChange={(event) => setPullRequestId(event.target.value)}
       />
-      <Button
+      <LoadingButton
         appearance="primary"
+        isLoading={busy}
         isDisabled={busy}
         onClick={() =>
           run('analyzePullRequest', {
@@ -1157,28 +1475,39 @@ export function VantiqApp({ mode }) {
         }
       >
         Analyse pull request
-      </Button>
+      </LoadingButton>
+      </Stack>
+      </Card>
 
-      <Heading size="small">Or check supplied context against Jira</Heading>
+      <Card tone="cyanSoft">
+      <Stack space="space.150">
+      <SectionTitle eyebrow="NO BITBUCKET NEEDED" title="Check supplied context against Jira">
+        Paste the change details. VANTIQ checks them against live Jira issues.
+      </SectionTitle>
       <Label labelFor="pull-request-title-include-the-jira-key-">Pull request title (include the Jira key, e.g. ABC-123)</Label>
       <Textfield
         id="pull-request-title-include-the-jira-key-"
+        placeholder="e.g. CG-3 Migrate session storage"
         value={title}
         onChange={(event) => setTitle(event.target.value)}
       />
       <Label labelFor="description">Description</Label>
       <TextArea
         id="description"
+        placeholder="Paste the pull request description"
         value={description}
         onChange={(event) => setDescription(event.target.value)}
       />
       <Label labelFor="source-branch">Source branch</Label>
       <Textfield
         id="source-branch"
+        placeholder="e.g. feature/CG-3-session"
         value={sourceBranch}
         onChange={(event) => setSourceBranch(event.target.value)}
       />
-      <Button
+      <LoadingButton
+        appearance="primary"
+        isLoading={busy}
         isDisabled={busy}
         onClick={() =>
           run('analyzeSuppliedContext', {
@@ -1191,24 +1520,36 @@ export function VantiqApp({ mode }) {
         }
       >
         Check against Jira
-      </Button>
+      </LoadingButton>
+      </Stack>
+      </Card>
 
+      {busy ? <LoadingState label="Analysing connected context" /> : null}
+      {!result && !busy ? (
+        <EmptyState
+          header="No analysis yet"
+          description="Analyse a pull request or check supplied context. Findings, evidence and the Incident Room report will appear here."
+        />
+      ) : null}
       {error ? (
-        <SectionMessage appearance="error">
+        <SectionMessage appearance="error" title="Analysis failed">
           <Text>{error}</Text>
         </SectionMessage>
       ) : null}
       <Findings result={result} />
+      <IntelligencePanel key={`intel-${resultSeq}`} result={result} />
       <InvestigationReport result={result} decisions={decisions} />
       <Knowledge result={result} />
       <ConnectedContext result={result} />
       <ResolutionActions
+        key={`resolution-${resultSeq}`}
         result={result}
         onDecision={(decision) =>
           setDecisions((prev) => [...prev, decision])
         }
       />
       <FollowUp
+        key={`followup-${resultSeq}`}
         result={result}
         defaultProjectKey={projectKey}
         onDecision={(decision) =>
@@ -1223,6 +1564,16 @@ export function VantiqApp({ mode }) {
           staleDays={staleDaysValue}
         />
       ) : null}
+      <Card tone="navySoft">
+        <Inline space="space.100" shouldWrap alignBlock="center">
+          <Lozenge appearance="accent-teal">VANTIQ</Lozenge>
+          <Text size="small">
+            Deterministic checks. Evidence first. Severity is how much a
+            finding matters; confidence is how well the evidence supports it.
+            Writes happen only after your confirmation.
+          </Text>
+        </Inline>
+      </Card>
     </Stack>
   );
 }

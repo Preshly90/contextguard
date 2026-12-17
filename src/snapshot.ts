@@ -142,14 +142,14 @@ export function buildSnapshot(input: {
     workspace: input.identity.workspace,
     repository: input.identity.repository,
     pullRequestId: input.identity.pullRequestId,
-    linkedIssues: input.issues.map((issue) => ({
+    linkedIssues: [...new Map(input.issues.map((issue) => [issue.key, issue])).values()].map((issue) => ({
       key: issue.key,
       status: issue.status,
       statusCategory: issue.statusCategory,
       blocked: issue.blocked,
     })),
     criticalFiles: [...new Set(input.criticalFiles)].sort(),
-    findings: input.findings.map((finding) => ({
+    findings: [...new Map(input.findings.map((finding) => [finding.id, finding])).values()].map((finding) => ({
       id: finding.id,
       rule: finding.id.split(":")[0] ?? finding.id,
       severity: finding.severity,
@@ -170,6 +170,10 @@ export function parseSnapshot(value: unknown): AnalysisSnapshot | undefined {
     typeof record.workspace !== "string" ||
     typeof record.repository !== "string" ||
     typeof record.pullRequestId !== "number" ||
+    !Number.isFinite(record.pullRequestId) ||
+    record.workspace === "" ||
+    record.repository === "" ||
+    Number.isNaN(Date.parse(record.analysedAt as string)) ||
     typeof record.analysedAt !== "string" ||
     !Array.isArray(record.linkedIssues) ||
     !Array.isArray(record.criticalFiles) ||
@@ -355,7 +359,7 @@ export function diffSnapshots(
 
   const previousFiles = new Set(previous.criticalFiles);
   const currentFiles = new Set(current.criticalFiles);
-  for (const file of current.criticalFiles) {
+  for (const file of currentFiles) {
     if (!previousFiles.has(file)) {
       changes.push({
         type: "critical-file-added",
@@ -366,7 +370,7 @@ export function diffSnapshots(
       });
     }
   }
-  for (const file of previous.criticalFiles) {
+  for (const file of previousFiles) {
     if (!currentFiles.has(file)) {
       changes.push({
         type: "critical-file-removed",

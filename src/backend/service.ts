@@ -30,6 +30,8 @@ import type {
 } from "../contracts";
 import { extractIssueKeys, type CorrelatedIssueKey } from "../correlation";
 import { analyze, matchesCriticalPath } from "../rules";
+import { buildIntelligence, type VantiqIntelligence } from "../intelligence";
+export type { VantiqIntelligence };
 import {
   buildSnapshot,
   comparedChangeSummary,
@@ -407,15 +409,12 @@ export function normalisePullRequest(
   });
 
   let changedFiles: string[] | undefined;
-  if (diffstatBody !== undefined) {
-    changedFiles = asArray(diffstatBody.values).flatMap((entry) => {
+  if (diffstatBody !== undefined && Array.isArray(diffstatBody.values)) {
+    changedFiles = [...new Set(asArray(diffstatBody.values).flatMap((entry) => {
       const record = asRecord(entry);
-      // Prefer the new path; fall back to the old path for deletions.
-      const path =
-        asString(asRecord(record.new).path) ||
-        asString(asRecord(record.old).path);
-      return path ? [path] : [];
-    });
+      // Both paths: moving a file out of a sensitive area still touches it.
+      return [asString(asRecord(record.new).path), asString(asRecord(record.old).path)].filter(Boolean);
+    }))];
   }
 
   return {
@@ -473,6 +472,7 @@ export interface AnalysisResult {
   reviewerBrief: ReviewerBrief;
   /** Engineering investigation and decision-support report. */
   report: InvestigationReport;
+  intelligence: VantiqIntelligence;
   /** Non-fatal problems, e.g. a linked issue the user cannot see. */
   warnings: string[];
 }
@@ -1468,6 +1468,7 @@ async function runAnalysis(
     changes,
     reviewerBrief,
     report,
+    intelligence: buildIntelligence({ context, issues, findings, knowledge: knowledgeOutcome.knowledge, connectedContext, report }),
     warnings: [...extraWarnings, ...warnings],
   };
 }
@@ -2319,6 +2320,15 @@ export function summariseResult(result: AnalysisResult): string {
       `${result.connectedContext.relationships.length} relationship(s). ` +
       result.connectedContext.message,
   );
+  lines.push("");
+  lines.push(`Merge Readiness Score: ${result.intelligence.mergeReadiness.score}/100 (${result.intelligence.mergeReadiness.label})`);
+  for (const factor of result.intelligence.mergeReadiness.factors) lines.push(`- ${factor.points} ${factor.label}`);
+  lines.push(`Blast Radius Map (${result.intelligence.blastRadius.level}): ${result.intelligence.blastRadius.summary}`);
+  for (const edge of result.intelligence.blastRadius.edges) lines.push(`- ${edge.from} ${edge.relation} ${edge.to}`);
+  lines.push("Risk Timeline Replay");
+  for (const event of result.intelligence.timelineReplay) lines.push(`- Step ${event.step} ${event.at} [${event.kind}] ${event.label}`);
+  lines.push("Smart Reviewer Routing");
+  for (const route of result.intelligence.reviewerRouting) lines.push(`- ${route.priority}: ${route.role}. ${route.reason} (${route.evidence})`);
   for (const warning of result.warnings) {
     lines.push(`Warning: ${warning}`);
   }

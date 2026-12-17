@@ -108,7 +108,7 @@ export function linkedUnresolvedIssueRule(input: RuleInput): RiskFinding[] {
 export function blockedLinkedIssueRule(input: RuleInput): RiskFinding[] {
   const { context, issues, config } = input;
   return issues
-    .filter((issue) => issue.blocked)
+    .filter((issue) => issue.blocked && issue.statusCategory !== "done")
     .map((issue) => {
       return {
         id: `R-02:${issue.key}`,
@@ -225,14 +225,19 @@ export function requirementMismatchSuggestionRule(
   if (keywords.length === 0) {
     return [];
   }
-  const haystack = [
-    context.title,
-    context.description,
-    ...issues.map((issue) => issue.summary),
-  ]
-    .join("\n")
-    .toLowerCase();
-  const anyMatched = keywords.some((keyword) => haystack.includes(keyword));
+  const haystackWords = new Set(
+    significantKeywords(
+      [
+        context.title,
+        context.description,
+        context.sourceBranch,
+        ...context.commits.map((commit) => commit.message),
+        ...(context.changedFiles ?? []),
+        ...issues.map((issue) => issue.summary),
+      ].join("\n"),
+    ),
+  );
+  const anyMatched = keywords.some((keyword) => haystackWords.has(keyword));
   if (anyMatched) {
     return [];
   }
@@ -279,6 +284,7 @@ export function staleContextRule(input: RuleInput): RiskFinding[] {
   if (Number.isNaN(nowMs)) {
     return [];
   }
+  if (!Number.isFinite(config.staleDays) || config.staleDays < 0) return [];
   const thresholdMs = config.staleDays * DAY_MS;
   const findings: RiskFinding[] = [];
   for (const issue of issues) {
@@ -318,7 +324,10 @@ export function staleContextRule(input: RuleInput): RiskFinding[] {
   return findings;
 }
 
-function globToRegExp(glob: string): RegExp {
+function globToRegExp(glob: string): RegExp | null {
+  // Reject pathological patterns instead of risking catastrophic
+  // backtracking from repeated ** segments (ReDoS via config input).
+  if (glob.length > 200 || (glob.match(/\*\*/g) ?? []).length > 3) return null;
   let source = "^";
   for (let i = 0; i < glob.length; i += 1) {
     const ch = glob.charAt(i);
@@ -353,8 +362,8 @@ function globToRegExp(glob: string): RegExp {
  * where "*" stays within one path segment and "**" crosses segments.
  */
 export function matchesCriticalPath(file: string, pattern: string): boolean {
-  const normalizedFile = file.replace(/^\.\//, "");
-  const normalizedPattern = pattern.replace(/^\.\//, "").replace(/\/$/, "");
+  const normalizedFile = file.replace(/\\/g, "/").replace(/^(?:\.\/)+/, "").replace(/^\/+/, "");
+  const normalizedPattern = pattern.trim().replace(/\\/g, "/").replace(/^(?:\.\/)+/, "").replace(/^\/+/, "").replace(/\/+$/, "");
   if (normalizedPattern.length === 0) {
     return false;
   }
@@ -364,7 +373,8 @@ export function matchesCriticalPath(file: string, pattern: string): boolean {
       normalizedFile.startsWith(`${normalizedPattern}/`)
     );
   }
-  return globToRegExp(normalizedPattern).test(normalizedFile);
+  const regex = globToRegExp(normalizedPattern);
+  return regex !== null && regex.test(normalizedFile);
 }
 
 /**
@@ -380,8 +390,8 @@ export function sensitiveComponentRule(input: RuleInput): RiskFinding[] {
     return [];
   }
   const findings: RiskFinding[] = [];
-  for (const criticalPath of config.criticalPaths) {
-    const matchedFiles = changedFiles.filter((file) =>
+  for (const criticalPath of [...new Set(config.criticalPaths)]) {
+    const matchedFiles = [...new Set(changedFiles)].filter((file) =>
       matchesCriticalPath(file, criticalPath),
     );
     if (matchedFiles.length === 0) continue;
@@ -441,9 +451,10 @@ export function analyze(
   issues: LinkedIssue[],
   config: AnalysisConfig,
 ): RiskFinding[] {
+  const uniqueIssues = [...new Map(issues.map((issue) => [issue.key, issue])).values()];
   const input: RuleInput = {
     context,
-    issues,
+    issues: uniqueIssues,
     config,
     correlation: extractIssueKeys(context),
   };
@@ -458,6 +469,6 @@ export function analyze(
   return findings.sort(
     (a, b) =>
       SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] ||
-      a.id.localeCompare(b.id),
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
 }

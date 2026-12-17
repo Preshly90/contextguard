@@ -201,7 +201,7 @@ never committed to this repository.
   Confidence Engine are deployed to development and production and
   verified live on the demo site. Change detection was proven
   across two analyses of the same pull request with a blocked label
-  added between them. Tests pass 117 of 117.
+  added between them. Tests pass 123 of 123.
 - Deployed state, 14 December 2026: development 5.2.0 and
   production 4.1.0. Workspace and repository selectors are verified
   live on the demo site, populating from Bitbucket. The MCP tool
@@ -214,3 +214,8 @@ never committed to this repository.
   coverage. It is not proof that acceptance criteria are unmet.
 - R-02 and R-05 depend on Jira issue state, so they only fire when a
   linked issue is blocked or stale.
+
+
+## Intelligence features
+
+Every analysis now includes a Merge Readiness Score with transparent deductions, a Blast Radius Map of linked issues, sensitive areas, knowledge and connected context, a Risk Timeline Replay of timestamped evidence, and Smart Reviewer Routing by sensitive area, blocker and connected people. The same intelligence is returned to the dashboard, Rovo agent and MCP tools.

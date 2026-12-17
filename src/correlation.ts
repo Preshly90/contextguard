@@ -47,6 +47,10 @@ const NON_JIRA_PREFIXES = new Set([
   "H265",
   "X509",
   "W3C",
+  "CVE",
+  "ERROR",
+  "HTTP",
+  "HTTPS",
 ]);
 
 /**
@@ -82,8 +86,10 @@ function extractFromText(text: string, source: IssueKeySource): IssueKeyMatch[] 
     const number = match[2];
     if (prefix === undefined || number === undefined) continue;
     if (NON_JIRA_PREFIXES.has(prefix)) continue;
+    const issueNumber = Number(number);
+    if (!Number.isSafeInteger(issueNumber) || issueNumber <= 0) continue;
     matches.push({
-      key: `${prefix}-${number}`,
+      key: `${prefix}-${issueNumber}`,
       source,
       excerpt: excerptAround(text, match.index, match[0].length),
     });

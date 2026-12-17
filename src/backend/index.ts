@@ -246,6 +246,9 @@ const ports: AnalysisPorts = {
       "/2.0/user/workspaces?pagelen=50",
     );
     if (response.ok) return readJson("Bitbucket", response);
+    if (response.status !== 403 && response.status !== 404) {
+      return readJson("Bitbucket", response);
+    }
     const fallback = await bitbucket().fetch(
       "/2.0/repositories?role=member&pagelen=50",
     );
@@ -295,6 +298,9 @@ const ports: AnalysisPorts = {
     // GraphQL errors arrive with HTTP 200, so parse without the
     // non-2xx shortcut and let the service read the errors array.
     const text = await response.text();
+    if (!response.ok) {
+      throw new UpstreamError("Teamwork Graph", response.status, text.slice(0, 300));
+    }
     try {
       return asRecord(JSON.parse(text));
     } catch {
@@ -519,7 +525,13 @@ async function runPullRequestAnalysis(
   const repository = requireString(payload.repository, "repository");
   const pullRequestId = requirePullRequestId(payload.pullRequestId);
 
-  const hasCredentials = await ensureBitbucketCredentials(interactive);
+  let hasCredentials = true;
+  try {
+    hasCredentials = await ensureBitbucketCredentials(interactive);
+  } catch (error) {
+    if (!interactive && isBitbucketAuthError(error)) return needsBitbucketAuth(environment);
+    throw error;
+  }
   if (!hasCredentials && interactive) {
     return needsBitbucketAuth(environment);
   }
@@ -553,7 +565,7 @@ async function runSuppliedContextAnalysis(
       title: requireString(payload.title, "title"),
       description: optionalString(payload.description),
       sourceBranch: optionalString(payload.sourceBranch),
-      changedFiles: parseCriticalPaths(payload.changedFiles),
+      changedFiles: payload.changedFiles === undefined ? undefined : parseCriticalPaths(payload.changedFiles),
       url: optionalString(payload.url),
     },
     ports,
@@ -701,7 +713,10 @@ resolver.define("createFollowUp", async ({ payload, context }) => {
   try {
     const created = await ports.createJiraIssue(request);
     const createdIssueKey =
-      typeof created.key === "string" ? created.key : undefined;
+      typeof created.key === "string" && created.key ? created.key : undefined;
+    if (!createdIssueKey) {
+      throw new Error("Jira did not return a key for the created issue. Check Jira before retrying to avoid a duplicate.");
+    }
     await recordAuditEntry(ports, {
       action: "create-follow-up",
       actorAccountId: extractAccountId(context),

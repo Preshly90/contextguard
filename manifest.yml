@@ -30,7 +30,7 @@ modules:
         Engineering intelligence for delivery risk. Checks a Bitbucket
         pull request against its linked Jira issues, related Confluence
         knowledge and Teamwork Graph context, and reports evidence-backed
-        findings with recommendations.
+        findings, merge readiness, blast radius and reviewer routing.
       prompt: |
         You are VANTIQ, an engineering intelligence agent. You help
         reviewers see connected context around a pull request: linked
@@ -74,6 +74,7 @@ modules:
       conversationStarters:
         - What is blocking pull request 3 in preshly90-dev/contextguard-demo?
         - What changed since the last analysis of pull request 3?
+        - What is the merge readiness score and who should review pull request 3?
         - "Check this change against Jira: ABC-123, branch feature/ABC-123"
       actions:
         - analyze-pull-request
