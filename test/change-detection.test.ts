@@ -164,9 +164,20 @@ describe("snapshot diffing", () => {
   });
 
   it("storage key is sanitised and snapshot round-trips validation", () => {
-    assert.equal(
+    // Sanitised parts get a hash suffix so identities that sanitise
+    // to the same string ("a/b c" vs "a-b-c") cannot collide.
+    assert.match(
       snapshotStorageKey({ workspace: "a/b c", repository: "r", pullRequestId: 1 }),
-      "snapshot:a-b-c:r:1",
+      /^snapshot:a-b-c:r:1:[0-9a-f]{8}$/,
+    );
+    assert.notEqual(
+      snapshotStorageKey({ workspace: "a/b c", repository: "r", pullRequestId: 1 }),
+      snapshotStorageKey({ workspace: "a-b-c", repository: "r", pullRequestId: 1 }),
+    );
+    // Ordinary slugs keep their existing keys.
+    assert.equal(
+      snapshotStorageKey({ workspace: "ws", repository: "repo", pullRequestId: 1 }),
+      "snapshot:ws:repo:1",
     );
     assert.deepEqual(parseSnapshot(snapshot()), snapshot());
     assert.equal(parseSnapshot({ version: 2 }), undefined);

@@ -7,7 +7,9 @@ from weakest to strongest. Run all three after deployment.
 Tools under test, declared in `rovo:mcp` in manifest.yml:
 
 - `analyze-pull-request`: workspace, repository, pull request number.
-  Returns the investigation report, reviewer brief and change summary.
+  Returns the investigation report, reviewer brief, change summary
+  and intelligence output (merge readiness, blast radius, timeline
+  replay, reviewer routing).
 - `analyze-supplied-context`: title, optional description, branch and
   changed files. Same return shape, no Bitbucket access needed.
 
@@ -106,10 +108,13 @@ https://developer.atlassian.com/platform/forge/read-jira-issues-with-a-rovo-mcp-
 
 ## What still needs live verification after deployment
 
-- Layer 2 probe against the newly deployed version.
-- Route A listing and invocation of both tools, including the second
-  run showing change detection against the stored snapshot.
+Done: layer 2 probe, and Route A listing and invocation in Studio
+Connected apps, including a live direct-read summary for pull
+request 3 through the MCP tool path.
+
+Still open:
+
 - Route B external client listing and invocation. Not run yet; do not
   claim third-party MCP client use until it is.
-- Whether Bitbucket consent carries into MCP invocation for
-  `analyze-pull-request`, or returns the honest not-connected answer.
+- Re-run layers 1 and 2 and Route A against any newly deployed
+  build before claiming its changes live.

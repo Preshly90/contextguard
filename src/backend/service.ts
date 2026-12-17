@@ -29,7 +29,7 @@ import type {
   RiskFinding,
 } from "../contracts";
 import { extractIssueKeys, type CorrelatedIssueKey } from "../correlation";
-import { analyze, matchesCriticalPath } from "../rules";
+import { analyze, matchesCriticalPath, normaliseCriticalPath } from "../rules";
 import { buildIntelligence, type VantiqIntelligence } from "../intelligence";
 export type { VantiqIntelligence };
 import {
@@ -192,7 +192,10 @@ export async function withRateLimitRetry<T>(
  * the default: a work item is required.
  */
 export function parseRequireWorkItem(raw: unknown): boolean {
-  if (raw === false || raw === "false") return false;
+  if (raw === false) return false;
+  if (typeof raw === "string" && raw.trim().toLowerCase() === "false") {
+    return false;
+  }
   return true;
 }
 
@@ -230,19 +233,31 @@ export function normaliseStatusCategory(key: unknown): IssueStatusCategory {
 export function blockedSignals(fields: RawJson): string[] {
   const signals: string[] = [];
   const statusName = asString(asRecord(fields.status).name);
-  if (/blocked/i.test(statusName)) {
+  // Whole word only, and not negated: "Unblocked" and "Not Blocked"
+  // are the opposite of blocked, not a blocked signal.
+  if (
+    /\bblocked\b/i.test(statusName) &&
+    !/\b(?:not|no longer|never)\s+blocked\b/i.test(statusName)
+  ) {
     signals.push(`status name is "${statusName}"`);
   }
   const labels = asArray(fields.labels).map((label) => asString(label));
-  if (labels.some((label) => label.toLowerCase() === "blocked")) {
+  if (
+    labels.some((label) => /^blocked(?:$|[-_])/i.test(label.trim()))
+  ) {
     signals.push("blocked label present");
   }
   const blockedBy = asArray(fields.issuelinks).some((link) => {
     const record = asRecord(link);
     const inwardLabel = asString(asRecord(record.type).inward);
-    return (
-      record.inwardIssue !== undefined && /blocked by/i.test(inwardLabel)
-    );
+    const inward = asRecord(record.inwardIssue);
+    if (typeof inward.key !== "string" || inward.key === "") return false;
+    if (!/blocked by/i.test(inwardLabel)) return false;
+    // A link to a blocker that is already done no longer blocks.
+    const blockerCategory = asRecord(
+      asRecord(asRecord(inward.fields).status).statusCategory,
+    ).key;
+    return blockerCategory !== "done";
   });
   if (blockedBy) signals.push("inward is blocked by link present");
   return signals;
@@ -274,22 +289,42 @@ export function extractDescriptionText(value: unknown): string | undefined {
     return undefined;
   }
   const parts: string[] = [];
-  const walk = (node: unknown): void => {
-    if (typeof node !== "object" || node === null) return;
-    const record = node as RawJson;
+  // Iterative walk with a node budget: a deeply nested or huge ADF
+  // document must truncate, never overflow the stack and crash the
+  // whole analysis.
+  const stack: Array<{ node: unknown; exiting: boolean }> = [
+    { node: value, exiting: false },
+  ];
+  let visited = 0;
+  while (stack.length > 0 && visited < 100000) {
+    const frame = stack.pop()!;
+    if (typeof frame.node !== "object" || frame.node === null) continue;
+    const record = frame.node as RawJson;
+    if (frame.exiting) {
+      // Keep block boundaries so "Acceptance criteria:" stays findable
+      // and terms from adjacent blocks do not fuse into one word.
+      if (record.type === "paragraph" || record.type === "listItem") {
+        parts.push("\n");
+      }
+      continue;
+    }
+    visited += 1;
     if (typeof record.text === "string") {
       parts.push(record.text);
-    }
-    for (const child of asArray(record.content)) {
-      walk(child);
-    }
-    // Keep block boundaries so "Acceptance criteria:" stays findable
-    // and terms from adjacent blocks do not fuse into one word.
-    if (record.type === "paragraph" || record.type === "listItem") {
+    } else if (
+      record.type === "mention" &&
+      typeof asRecord(record.attrs).text === "string"
+    ) {
+      parts.push(asRecord(record.attrs).text as string);
+    } else if (record.type === "hardBreak") {
       parts.push("\n");
     }
-  };
-  walk(value);
+    stack.push({ node: record, exiting: true });
+    const children = asArray(record.content);
+    for (let i = children.length - 1; i >= 0; i -= 1) {
+      stack.push({ node: children[i], exiting: false });
+    }
+  }
   const text = parts.join(" ").replace(/[ \t]+/g, " ").trim();
   return text === "" ? undefined : text;
 }
@@ -320,8 +355,8 @@ export function acceptanceCriteriaFromDescription(
  * URL stays a relative /browse/KEY path rather than inventing a host.
  */
 export function browseIssueUrl(key: string, siteUrl?: string): string {
-  const origin = siteUrl ? siteUrl.replace(/\/$/, "") : "";
-  return `${origin}/browse/${key}`;
+  const origin = siteUrl ? siteUrl.replace(/\/+$/, "") : "";
+  return `${origin}/browse/${encodeURIComponent(key)}`;
 }
 
 export function normaliseJiraIssue(
@@ -329,7 +364,7 @@ export function normaliseJiraIssue(
   siteUrl?: string,
 ): LinkedIssue {
   const fields = asRecord(body.fields);
-  const key = asString(body.key, "UNKNOWN-0");
+  const key = asString(body.key).trim() || "UNKNOWN-0";
   const status = asRecord(fields.status);
   const description = extractDescriptionText(fields.description);
   const assignee = asString(asRecord(fields.assignee).displayName);
@@ -364,18 +399,26 @@ export function normaliseJiraIssue(
       ? { id: String(body.id) }
       : {}),
     key,
-    summary: asString(fields.summary, "(no summary)"),
-    status: asString(status.name, "Unknown"),
+    summary: asString(fields.summary).trim() || "(no summary)",
+    status: asString(status.name).trim() || "Unknown",
     statusCategory: normaliseStatusCategory(
       asRecord(status.statusCategory).key,
     ),
-    priority: asString(asRecord(fields.priority).name, "None"),
+    priority: asString(asRecord(fields.priority).name).trim() || "None",
     blocked: isBlockedIssue(fields),
     ...(blockedSignals(fields).length > 0
       ? { blockedSignals: blockedSignals(fields) }
       : {}),
     url: browseIssueUrl(key, siteUrl),
-    updatedAt: asString(fields.updated, new Date(0).toISOString()),
+    // Empty when Jira did not supply a usable timestamp. Defaulting
+    // to the epoch made R-05 report "not updated in 20804 days" and
+    // put a 1970 event on the evidence timeline; consumers already
+    // skip unparseable timestamps.
+    updatedAt:
+      asString(fields.updated) &&
+      !Number.isNaN(Date.parse(asString(fields.updated)))
+        ? asString(fields.updated)
+        : "",
     ...(description ? { description } : {}),
     ...(assignee ? { assignee } : {}),
     ...(reporter ? { reporter } : {}),
@@ -609,7 +652,13 @@ function toConfig(options: AnalysisOptions): AnalysisConfig {
       options.criticalPaths && options.criticalPaths.length > 0
         ? options.criticalPaths
         : DEFAULT_CRITICAL_PATHS,
-    now: options.now ?? new Date().toISOString(),
+    // An unparseable injected clock would poison evidence timestamps,
+    // the timeline and the stored snapshot (rejected on next read, so
+    // every analysis looks like the first). Fall back to real now.
+    now:
+      options.now && !Number.isNaN(Date.parse(options.now))
+        ? options.now
+        : new Date().toISOString(),
     ...(options.acceptanceCriteria
       ? { acceptanceCriteria: options.acceptanceCriteria }
       : {}),
@@ -700,15 +749,24 @@ export function knowledgeSearchTerms(
 }
 
 function escapeCqlTerm(term: string): string {
-  return term.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  return term
+    .replace(/\\/g, "\\\\")
+    .replace(/"/g, '\\"')
+    .replace(/[\u0000-\u001f\u007f]/g, " ");
 }
 
 /** CQL for related Confluence knowledge. Pages and blog posts only. */
 export function buildConfluenceCql(terms: string[]): string {
-  const clauses = terms.flatMap((term) => [
-    `text ~ "${escapeCqlTerm(term)}"`,
-    `title ~ "${escapeCqlTerm(term)}"`,
-  ]);
+  const clauses = terms
+    .map((term) => term.trim())
+    .filter(Boolean)
+    .flatMap((term) => [
+      `text ~ "${escapeCqlTerm(term)}"`,
+      `title ~ "${escapeCqlTerm(term)}"`,
+    ]);
+  if (clauses.length === 0) {
+    return "type in (page, blogpost) ORDER BY lastModified DESC";
+  }
   return `type in (page, blogpost) AND (${clauses.join(" OR ")}) ORDER BY lastModified DESC`;
 }
 
@@ -716,6 +774,11 @@ function stripHtml(value: string): string {
   return value
     .replace(/<[^>]*>/g, " ")
     .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&amp;/g, "&")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -733,7 +796,10 @@ export function normaliseConfluenceSearch(
     const record = asRecord(result);
     // /search wraps content; /content/search returns content directly.
     const content = asRecord(record.content ?? record);
-    const id = asString(content.id);
+    const id =
+      typeof content.id === "number" && Number.isFinite(content.id)
+        ? String(content.id)
+        : asString(content.id);
     const title = asString(content.title);
     if (!id || !title || seen.has(id)) continue;
     seen.add(id);
@@ -747,11 +813,14 @@ export function normaliseConfluenceSearch(
       type: asString(content.type, "page"),
       ...(asString(space.name) ? { spaceName: asString(space.name) } : {}),
       ...(asString(space.key) ? { spaceKey: asString(space.key) } : {}),
-      url: webui
-        ? webui.startsWith("http")
+      url:
+        webui && /^https?:\/\//i.test(webui)
           ? webui
-          : `${origin}/wiki${webui.startsWith("/") ? "" : "/"}${webui}`
-        : `${origin}/wiki/pages/viewpage.action?pageId=${id}`,
+          : webui && webui.startsWith("/") && !webui.startsWith("//")
+            ? `${origin}/wiki${webui}`
+            : webui && !webui.includes(":")
+              ? `${origin}/wiki/${webui}`
+              : `${origin}/wiki/pages/viewpage.action?pageId=${encodeURIComponent(id)}`,
       ...(excerpt ? { excerpt: excerpt.slice(0, 240) } : {}),
       ...(asString(asRecord(content.version).when)
         ? { lastModified: asString(asRecord(content.version).when) }
@@ -897,8 +966,8 @@ function graphNodes(body: RawJson, field: string): RawJson[] {
 }
 
 function graphErrors(body: RawJson): string[] {
-  return asArray(body.errors).map((error) =>
-    asString(asRecord(error).message, "Teamwork Graph error"),
+  return asArray(body.errors).map(
+    (error) => asString(asRecord(error).message).trim() || "Teamwork Graph error",
   );
 }
 
@@ -1013,6 +1082,7 @@ async function mapRelationships(
   const graphCloudId: string = cloudId;
   const graph: ConnectedRelationship[] = [];
   const failures: string[] = [];
+  let traversalsAttempted = 0;
   const requestGraph = ports.requestTeamworkGraph;
   const runTraversal = async (
     query: string,
@@ -1021,6 +1091,7 @@ async function mapRelationships(
     field: string,
     toRelationship: (node: RawJson) => ConnectedRelationship,
   ): Promise<void> => {
+    traversalsAttempted += 1;
     try {
       const body = await requestGraph(query, variables, operationName);
       const errors = graphErrors(body);
@@ -1154,9 +1225,14 @@ async function mapRelationships(
         ? "Teamwork Graph could not be read, so connected context is " +
           "assembled from Jira, Bitbucket and Confluence records. " +
           `Graph detail: ${failures[0]}`
-        : "Teamwork Graph returned no relationships for this change " +
-          "(scopes may not be granted yet), so connected context is " +
-          "assembled from Jira, Bitbucket and Confluence records.",
+        : traversalsAttempted === 0
+          ? "Teamwork Graph was not queried because no linked issue " +
+            "or knowledge page was available to traverse from, so " +
+            "connected context is assembled from Jira, Bitbucket " +
+            "and Confluence records."
+          : "Teamwork Graph returned no relationships for this change " +
+            "(scopes may not be granted yet), so connected context is " +
+            "assembled from Jira, Bitbucket and Confluence records.",
     relationships: base,
   };
 }
@@ -1166,7 +1242,7 @@ export function criticalFilesFor(
   context: PullRequestContext,
   criticalPaths: string[],
 ): string[] {
-  return (context.changedFiles ?? []).filter((file) =>
+  return [...new Set(context.changedFiles ?? [])].filter((file) =>
     criticalPaths.some((path) => matchesCriticalPath(file, path)),
   );
 }
@@ -1197,6 +1273,17 @@ async function detectChanges(
       "the previous snapshot could not be read from storage.",
     );
   }
+  // A stored snapshot for a different pull request (key collision,
+  // corrupted or hand-edited storage) must never be diffed against:
+  // that invents replaced-issue and cleared-finding changes.
+  if (
+    previous &&
+    (previous.workspace !== current.workspace ||
+      previous.repository !== current.repository ||
+      previous.pullRequestId !== current.pullRequestId)
+  ) {
+    previous = undefined;
+  }
   const summary = previous
     ? comparedChangeSummary(previous, current)
     : firstAnalysisSummary();
@@ -1222,7 +1309,9 @@ export function buildReviewerBrief(input: {
 }): ReviewerBrief {
   const blockers: string[] = [];
   for (const issue of input.issues) {
-    if (issue.blocked) {
+    // A done issue with a stale blocked label/link blocks nothing;
+    // R-02 already excludes it, the brief must agree.
+    if (issue.blocked && issue.statusCategory !== "done") {
       blockers.push(
         `${issue.key} is blocked (status: ${issue.status}). ` +
           "Resolve the blocker or record why merging is still safe.",
@@ -1314,8 +1403,11 @@ export function buildInvestigationReport(input: {
   addEvent(input.analysedAt, "This VANTIQ analysis", "vantiq");
   timeline.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 
-  const changedFiles = context.changedFiles ?? [];
-  const sensitivePaths = input.criticalPaths
+  const changedFiles = [...new Set(context.changedFiles ?? [])];
+  const sensitivePaths = [
+    ...new Set(input.criticalPaths.map(normaliseCriticalPath)),
+  ]
+    .filter(Boolean)
     .map((criticalPath) => ({
       criticalPath,
       files: changedFiles.filter((file) =>
@@ -1397,6 +1489,9 @@ export function buildInvestigationReport(input: {
   };
 }
 
+/** Cap on Jira issues fetched per analysis, however many keys match. */
+export const MAX_LINKED_ISSUES = 20;
+
 async function runAnalysis(
   context: PullRequestContext,
   ports: AnalysisPorts,
@@ -1405,12 +1500,27 @@ async function runAnalysis(
   extraWarnings: string[] = [],
 ): Promise<AnalysisResult> {
   const correlation = extractIssueKeys(context);
-  const { issues, warnings } = await fetchLinkedIssues(
-    correlation.map((entry) => entry.key),
-    ports,
-    options.siteUrl,
-  );
-  const derivedCriteria = options.acceptanceCriteria
+  // A description mentioning hundreds of keys must not turn into
+  // hundreds of sequential Jira calls and a timed-out analysis.
+  const keysToFetch = correlation
+    .slice(0, MAX_LINKED_ISSUES)
+    .map((entry) => entry.key);
+  const capWarnings =
+    correlation.length > MAX_LINKED_ISSUES
+      ? [
+          `This pull request mentions ${correlation.length} issue keys; ` +
+            `only the first ${MAX_LINKED_ISSUES} were checked against Jira.`,
+        ]
+      : [];
+  const fetched = await fetchLinkedIssues(keysToFetch, ports, options.siteUrl);
+  // Two mentioned keys can resolve to the same canonical issue (a
+  // moved issue keeps its old key as a redirect); keep one copy so
+  // briefs, nodes and counts do not double it.
+  const issues = [
+    ...new Map(fetched.issues.map((issue) => [issue.key, issue])).values(),
+  ];
+  const warnings = [...capWarnings, ...fetched.warnings];
+  const derivedCriteria = options.acceptanceCriteria?.trim()
     ? undefined
     : issues
         .map((issue) => acceptanceCriteriaFromDescription(issue.description))
@@ -1499,19 +1609,24 @@ export async function collectPagedValues(
   fetchPage: (pageUrl?: string) => Promise<RawJson>,
   maxPages: number = MAX_PAGES,
 ): Promise<PagedOutcome> {
+  // A zero/negative/NaN cap must not silently return an empty,
+  // untruncated collection that callers read as "no commits/files".
+  const pageCap = Number.isFinite(maxPages)
+    ? Math.max(1, Math.trunc(maxPages))
+    : MAX_PAGES;
   const values: unknown[] = [];
   let pageUrl: string | undefined;
   let pages = 0;
   let truncated = false;
   let lastBody: RawJson = {};
-  while (pages < maxPages) {
+  while (pages < pageCap) {
     const body = await withRateLimitRetry(() => fetchPage(pageUrl));
     lastBody = body;
     pages += 1;
     values.push(...asArray(body.values));
     const next = asString(body.next);
     if (!next) break;
-    if (pages >= maxPages) {
+    if (pages >= pageCap) {
       truncated = true;
       break;
     }
@@ -1665,6 +1780,32 @@ export function parseCriticalPaths(raw: unknown): string[] {
 }
 
 /**
+ * Findings reach the write paths from UI payloads, so severity and
+ * confidence are re-validated before they are written into Jira text
+ * instead of trusting the cast.
+ */
+function safeSeverity(value: unknown): string {
+  return value === "high" || value === "medium" || value === "low" || value === "info"
+    ? value
+    : "info";
+}
+
+function safeConfidence(value: unknown): string {
+  return value === "high" || value === "medium" || value === "low"
+    ? value
+    : "low";
+}
+
+/** Truncate to Jira's summary limit without splitting a surrogate pair. */
+function truncateSummary(text: string): string {
+  const sliced = text.slice(0, 250);
+  const lastCode = sliced.charCodeAt(sliced.length - 1);
+  return lastCode >= 0xd800 && lastCode <= 0xdbff
+    ? sliced.slice(0, -1)
+    : sliced;
+}
+
+/**
  * Build the follow-up request from findings.
  *
  * Human confirmation is structural, not a prompt instruction: the caller
@@ -1685,7 +1826,7 @@ export function buildFollowUpRequest(input: {
 }): CreateFollowUpRequest {
   const lines = input.findings.map(
     (finding) =>
-      `- [${finding.severity}] ${finding.summary} ${finding.recommendation}`,
+      `- [${safeSeverity(finding.severity)}] ${finding.summary} ${finding.recommendation}`,
   );
   const defaultDescription = [
     "Delivery-risk findings from VANTIQ that a human confirmed " +
@@ -1696,12 +1837,12 @@ export function buildFollowUpRequest(input: {
       : []),
   ].join("\n");
   return {
-    projectKey: input.projectKey,
+    projectKey: input.projectKey.trim(),
     issueType: input.issueType?.trim() || "Task",
-    summary: (
+    summary: truncateSummary(
       input.summaryOverride?.trim() ||
-      `VANTIQ follow-up: ${input.pullRequestTitle}`
-    ).slice(0, 250),
+        `VANTIQ follow-up: ${input.pullRequestTitle}`,
+    ),
     description:
       input.descriptionOverride?.trim() || defaultDescription,
     sourceFindingIds: input.findings.map((finding) => finding.id),
@@ -1738,7 +1879,8 @@ export function summariseProjectIssues(
   options: AnalysisOptions = {},
 ): ProjectIntelligence {
   const staleDays = parseStaleDays(options.staleDays);
-  const now = Date.parse(options.now ?? new Date().toISOString());
+  const parsedNow = Date.parse(options.now ?? "");
+  const now = Number.isNaN(parsedNow) ? Date.now() : parsedNow;
   const issues = asArray(body.issues).map((issue) =>
     normaliseJiraIssue(asRecord(issue), options.siteUrl),
   );
@@ -1798,8 +1940,13 @@ export async function fetchProjectIntelligence(
   if (!ports.searchJiraIssues) {
     throw new Error("Project summary is not available in this context.");
   }
-  const safeKey = projectKey.replace(/[^A-Za-z0-9_-]/g, "");
-  if (!safeKey) throw new Error("A project key is required.");
+  // Validate rather than strip: silently turning "ABC DEF" into
+  // "ABCDEF" summarises the wrong project. The strict shape also
+  // keeps the JQL below injection-proof.
+  const safeKey = projectKey.trim();
+  if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(safeKey)) {
+    throw new Error("A valid project key is required.");
+  }
   let body: RawJson;
   try {
     body = await withRateLimitRetry(() =>
@@ -1856,7 +2003,7 @@ export function buildFindingsComment(input: {
 }): string {
   const lines = input.findings.map(
     (finding) =>
-      `- [${finding.severity}, confidence ${finding.confidence}] ` +
+      `- [${safeSeverity(finding.severity)}, confidence ${safeConfidence(finding.confidence)}] ` +
       `${finding.summary} ${finding.recommendation}`,
   );
   return [
@@ -1987,18 +2134,36 @@ export async function linkFollowUpToIssues(
   if (!ports.linkJiraIssues) {
     throw new Error("Issue linking is not available in this context.");
   }
-  const targets = [...new Set(input.issueKeys)]
-    .filter((key) => key && key !== input.followUpKey)
+  const followUpKey = input.followUpKey.trim();
+  const targets = [
+    ...new Set(input.issueKeys.map((key) => key.trim())),
+  ]
+    .filter((key) => key && key !== followUpKey)
     .slice(0, 10);
   if (targets.length === 0) {
     throw new Error("No original issue keys were supplied to link.");
   }
+  const linked: string[] = [];
   for (const target of targets) {
-    // "Relates" is the standard Jira link type name. If a site renamed
-    // or removed it, Jira returns an error and nothing is hidden.
-    await ports.linkJiraIssues(input.followUpKey, target, "Relates");
+    try {
+      // "Relates" is the standard Jira link type name. If a site renamed
+      // or removed it, Jira returns an error and nothing is hidden.
+      await ports.linkJiraIssues(followUpKey, target, "Relates");
+      linked.push(target);
+    } catch (error) {
+      // Report partial progress: retrying the whole batch would try
+      // to re-create links that already exist.
+      const detail = error instanceof Error ? error.message : "link failed";
+      throw new Error(
+        linked.length > 0
+          ? `Linked ${followUpKey} to ${linked.join(", ")}, then ` +
+              `linking ${target} failed: ${detail}. Retry only the ` +
+              "remaining issue keys."
+          : `Linking ${followUpKey} to ${target} failed: ${detail}`,
+      );
+    }
   }
-  return { followUpKey: input.followUpKey, linkedIssueKeys: targets };
+  return { followUpKey, linkedIssueKeys: linked };
 }
 
 /* ------------------------------------------------------------------ */
@@ -2027,6 +2192,13 @@ export interface AuditEntry {
   outcome: string;
 }
 
+const AUDIT_ACTIONS = new Set([
+  "create-follow-up",
+  "comment-findings",
+  "transition-issue",
+  "link-follow-up",
+]);
+
 /** Validate stored audit entries, dropping anything malformed. */
 export function normaliseAuditLog(raw: unknown): AuditEntry[] {
   if (!Array.isArray(raw)) return [];
@@ -2035,9 +2207,13 @@ export function normaliseAuditLog(raw: unknown): AuditEntry[] {
     .filter(
       (entry) =>
         typeof entry.id === "string" &&
+        entry.id !== "" &&
         typeof entry.at === "string" &&
+        !Number.isNaN(Date.parse(entry.at)) &&
         typeof entry.action === "string" &&
-        typeof entry.outcome === "string",
+        AUDIT_ACTIONS.has(entry.action) &&
+        typeof entry.outcome === "string" &&
+        entry.outcome !== "",
     )
     .map((entry) => ({
       id: entry.id as string,
@@ -2070,7 +2246,13 @@ export async function recordAuditEntry(
       ...entry,
       at,
       id: `${at}-${entry.action}-${hashDiscriminator(
-        entry.issueKeys.join(",") + entry.outcome,
+        [
+          entry.actorAccountId ?? "",
+          entry.issueKeys.join(","),
+          entry.findingIds.join(","),
+          entry.outcome,
+          String(existing.length),
+        ].join("\n"),
       )}`,
     };
     await ports.setAuditLog(
@@ -2135,14 +2317,16 @@ export function normaliseWorkspaces(body: RawJson): BitbucketChoice[] {
 
 /** Normalise a Bitbucket repositories list response. */
 export function normaliseRepositories(body: RawJson): BitbucketChoice[] {
-  return asArray(body.values)
-    .map((entry) => asRecord(entry))
-    .flatMap((entry) => {
-      const slug = asString(entry.slug);
-      return slug
-        ? [{ slug, name: asString(entry.name, slug) }]
-        : [];
-    });
+  const seen = new Set<string>();
+  const choices: BitbucketChoice[] = [];
+  for (const raw of asArray(body.values)) {
+    const entry = asRecord(raw);
+    const slug = asString(entry.slug);
+    if (!slug || seen.has(slug)) continue;
+    seen.add(slug);
+    choices.push({ slug, name: asString(entry.name).trim() || slug });
+  }
+  return choices;
 }
 
 export async function listBitbucketWorkspaces(
@@ -2217,7 +2401,7 @@ export function summariseResult(result: AnalysisResult): string {
       lines.push(
         `- ${issue.key}: ${issue.summary} Status: ${issue.status}` +
           `${issue.blocked ? " (blocked)" : ""}. Priority: ` +
-          `${issue.priority}. Last updated ${issue.updatedAt}. ${issue.url}`,
+          `${issue.priority}. Last updated ${issue.updatedAt || "unknown"}. ${issue.url}`,
       );
     }
   }

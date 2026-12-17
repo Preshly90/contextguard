@@ -98,7 +98,8 @@ Jira demo issues (one-atlas-lxky.atlassian.net, project CG):
   issue summary shares none of them either.
 - Files: `src/reports/csv-export.ts`.
 - Designed findings: R-01, plus R-04 (info review suggestion) when the
-  CG-2 acceptance criteria are supplied to the analysis.
+  CG-2 acceptance criteria are supplied to the analysis or derived
+  from the CG-2 issue description.
 
 ### 5. Blocked linked issue: CG-6
 

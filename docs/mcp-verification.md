@@ -1,5 +1,11 @@
 # VANTIQ MCP verification
 
+Status update, 17 December 2026: Route A below is done. The MCP
+tools are verified in Atlassian Studio Connected apps and were
+invoked from a published test agent, and the MCP tool path returned
+a live direct-read summary for pull request 3. Route B, external
+third-party client invocation, has not been run and is not claimed.
+
 Researched 13 December 2026. Question: how is a Forge `rovo:mcp` MCP server discovered and invoked, and can we verify VANTIQ's module on the demo site before claiming the Codegeist MCP bonus?
 
 ## What VANTIQ declares

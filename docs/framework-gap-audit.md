@@ -1,5 +1,10 @@
 # VANTIQ framework gap audit
 
+Current state is in the latest addendum at the end of this file
+(17 December 2026). The tables below are the dated 13 December audit
+and are kept as history; where they conflict with a later addendum,
+the addendum wins.
+
 Audited 13 December 2026 against
 `ContextGuard_Complete_Build_Framework_0_wf8z.pdf` (v1.0, 12 December
 2026), the code in this repository, and the verified live state on the
@@ -376,3 +381,39 @@ summary. Implemented and deployed but not claimed live: direct
 Bitbucket read through the Rovo app agent, which still returns the
 honest supplied-context fallback, and external third-party MCP
 client invocation, which has not been run.
+
+## Addendum, 17 December 2026: rename deployed, intelligence in code
+
+The app was renamed ContextGuard to VANTIQ on 16 December 2026.
+Display names in the manifest, Rovo agent, MCP server, dashboard,
+README, docs and privacy policy are VANTIQ; the `contextguard-agent`
+and `contextguard-mcp` module keys, the audit-log storage key and the
+`contextguard-demo` Bitbucket repository keep their original names
+deliberately. Development 5.3.0 and production 4.2.0, the renamed
+build, were deployed on 16 December 2026 and verified on the judge
+test site. That supersedes the 14 December deployed versions above.
+
+Current manifest scopes: `storage:app`, `read:jira-work`,
+`write:jira-work`, `search:confluence`,
+`read:confluence-content.summary`, and five read-only Teamwork Graph
+scopes. The two-Jira-scopes statements in the tables above predate
+the Confluence, graph and storage scopes.
+
+Proven live since the tables above: all six rules, Confluence
+knowledge search, Teamwork Graph relationships returned and labelled,
+change detection across two analyses, confirmed comment and follow-up
+creation, workspace and repository selectors, MCP tools listed in
+Studio Connected apps and invoked from a published test agent, and a
+fresh-site install through the sharing link.
+
+In the current code, unit tested, tests 123 of 123, not yet claimed
+live: Merge Readiness Score, Blast Radius Map, Risk Timeline Replay
+and Smart Reviewer Routing (`src/intelligence.ts`), returned to the
+dashboard, Rovo agent and MCP tools. The 16 December deployed
+versions predate these features, so they need a deployment and live
+verification before any submission or video claim uses them.
+
+Still not claimed: direct Bitbucket read through the Rovo app agent
+(honest supplied-context fallback; see docs/rovo-bitbucket-auth.md)
+and external third-party MCP client invocation (prepared, not run;
+see docs/mcp-independent-test.md).

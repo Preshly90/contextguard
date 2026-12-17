@@ -144,9 +144,17 @@ function Findings({ result }) {
   if (!result) return null;
   if (result.status !== 'ok' && result.status !== 'needs-bitbucket-authorisation') return null;
   if (result.status === 'needs-bitbucket-authorisation') {
+    // The backend summary is worded for chat contexts; the dashboard
+    // gets dashboard wording and a reconnect button (rendered by
+    // VantiqApp) instead.
     return (
       <SectionMessage appearance="warning" title="Bitbucket not connected">
-        <Text>{result.summary}</Text>
+        <Text>
+          Bitbucket authorisation is needed before this pull request can
+          be read. Connect Bitbucket using the button above these
+          findings, then analyse again. Or use the supplied-context
+          check, which checks linked Jira issues without Bitbucket.
+        </Text>
       </SectionMessage>
     );
   }
@@ -222,12 +230,25 @@ function Findings({ result }) {
             <Card tone="tealSoft">
               <Text>Recommendation: {finding.recommendation}</Text>
             </Card>
-            {finding.evidence.map((evidence) =>
+            {finding.evidence.map((evidence, index) =>
               evidence.url ? (
-                <LinkButton key={`${finding.id}-${evidence.recordId}`} href={evidence.url}>
+                <LinkButton
+                  key={`${finding.id}-${evidence.recordId}-${index}`}
+                  href={evidence.url}
+                >
                   {evidence.label}
                 </LinkButton>
-              ) : null,
+              ) : (
+                // Supplied-context evidence has no URL; show the label
+                // rather than dropping the evidence silently. The
+                // synthetic pull request id 0 is not shown to users.
+                <Text key={`${finding.id}-${evidence.recordId}-${index}`}>
+                  {evidence.label.replace(
+                    /^Pull request #0: /,
+                    'Supplied context: ',
+                  )}
+                </Text>
+              ),
             )}
           </Stack>
           </Card>
@@ -278,7 +299,7 @@ function IntelligencePanel({ result }) {
           <Inline space="space.075" shouldWrap>
             {intel.blastRadius.nodes.map((node) => <Tag key={node.id} text={`${node.type}: ${node.label}`} color={node.type === 'sensitive-area' ? 'yellow' : 'teal'} />)}
           </Inline>
-          <List>
+          <List type="unordered">
             {intel.blastRadius.edges.map((edge, i) => (
               <ListItem key={`${edge.from}-${edge.to}-${i}`}><Text size="small"><Code>{edge.from}</Code> {edge.relation} <Code>{edge.to}</Code></Text></ListItem>
             ))}
@@ -302,8 +323,8 @@ function IntelligencePanel({ result }) {
             </Card>
           ) : <EmptyState header="No timeline events" description="No timestamped evidence to replay." />}
           <Inline space="space.100">
-            <Button isDisabled={step <= 0} onClick={() => setStep(step - 1)}>Previous</Button>
-            <Button isDisabled={step >= replay.length - 1} onClick={() => setStep(step + 1)}>Next</Button>
+            <Button isDisabled={step <= 0} onClick={() => setStep((prev) => Math.max(0, prev - 1))}>Previous</Button>
+            <Button isDisabled={step >= replay.length - 1} onClick={() => setStep((prev) => Math.min(replay.length - 1, prev + 1))}>Next</Button>
           </Inline>
         </Stack>
       </Card>
@@ -375,7 +396,7 @@ function InvestigationReport({ result, decisions }) {
         {report.evidenceTimeline.length === 0 ? (
           <Text>{report.evidenceTimelineMessage}</Text>
         ) : (
-          <List>
+          <List type="unordered">
             {report.evidenceTimeline.map((event, index) => (
               <ListItem key={`${event.at}-${index}`}>
                 <Text><Code>{event.at}</Code> [{event.source}] {event.label}</Text>
@@ -413,7 +434,7 @@ function InvestigationReport({ result, decisions }) {
       </Stack>
       <Stack space="space.050">
         <SectionTitle eyebrow="NEXT STEPS" title="Recommended next actions" />
-        <List>
+        <List type="unordered">
           {report.recommendedNextActions.map((action) => (
             <ListItem key={action}><Text>{action}</Text></ListItem>
           ))}
@@ -520,11 +541,15 @@ function ConnectedContext({ result }) {
  * anything without the literal confirmation flag. No agent or MCP
  * tool can perform these writes.
  */
-function ResolutionActions({ result, onDecision }) {
+function ResolutionActions({ result, onDecision, disabled }) {
   const [confirming, setConfirming] = useState(null);
   const [busyKey, setBusyKey] = useState(null);
   const [done, setDone] = useState({});
   const [error, setError] = useState(null);
+  // Ref guard as well as state: UI Kit click events can queue on the
+  // host before the disabled state propagates back, so a fast double
+  // click must not post two comments or transitions.
+  const actInFlightRef = useRef(false);
 
   if (
     !result ||
@@ -537,7 +562,8 @@ function ResolutionActions({ result, onDecision }) {
 
   const act = async (action, issue) => {
     const key = `${action}:${issue.key}`;
-    if (busyKey) return;
+    if (actInFlightRef.current) return;
+    actInFlightRef.current = true;
     setBusyKey(key);
     setError(null);
     try {
@@ -578,6 +604,7 @@ function ResolutionActions({ result, onDecision }) {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Action failed.');
     } finally {
+      actInFlightRef.current = false;
       setBusyKey(null);
     }
   };
@@ -607,13 +634,13 @@ function ResolutionActions({ result, onDecision }) {
               </Text>
               <Button
                 appearance="primary"
-                isDisabled={busyKey !== null}
+                isDisabled={disabled || busyKey !== null}
                 onClick={() => act('comment', issue)}
               >
                 Confirm comment
               </Button>
               <Button
-                isDisabled={busyKey !== null}
+                isDisabled={disabled || busyKey !== null}
                 onClick={() => setConfirming(null)}
               >
                 Cancel
@@ -621,7 +648,7 @@ function ResolutionActions({ result, onDecision }) {
             </>
           ) : (
             <Button
-              isDisabled={busyKey !== null || result.findings.length === 0}
+              isDisabled={disabled || busyKey !== null || result.findings.length === 0}
               onClick={() => setConfirming(`comment:${issue.key}`)}
             >
               Comment findings on {issue.key}
@@ -637,13 +664,13 @@ function ResolutionActions({ result, onDecision }) {
               </Text>
               <Button
                 appearance="primary"
-                isDisabled={busyKey !== null}
+                isDisabled={disabled || busyKey !== null}
                 onClick={() => act('transition', issue)}
               >
                 Confirm transition
               </Button>
               <Button
-                isDisabled={busyKey !== null}
+                isDisabled={disabled || busyKey !== null}
                 onClick={() => setConfirming(null)}
               >
                 Cancel
@@ -651,7 +678,7 @@ function ResolutionActions({ result, onDecision }) {
             </>
           ) : (
             <Button
-              isDisabled={busyKey !== null}
+              isDisabled={disabled || busyKey !== null}
               onClick={() => setConfirming(`transition:${issue.key}`)}
             >
               Move {issue.key} to in progress
@@ -680,9 +707,14 @@ function IntelligenceSummary({ sessionResults, defaultProjectKey, staleDays }) {
   const [project, setProject] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
-  const repoRequestRef = useRef(0);
-  const [resultSeq, setResultSeq] = useState(0);
-
+  const loadInFlightRef = useRef(false);
+  // Product context can arrive after first render; adopt the default
+  // project key then, unless the user has already typed one.
+  useEffect(() => {
+    if (defaultProjectKey) {
+      setProjectKey((prev) => prev || defaultProjectKey);
+    }
+  }, [defaultProjectKey]);
   const bySeverity = {};
   const byRule = {};
   let findings = 0;
@@ -696,7 +728,8 @@ function IntelligenceSummary({ sessionResults, defaultProjectKey, staleDays }) {
   }
 
   const loadProject = async () => {
-    if (busy) return;
+    if (loadInFlightRef.current) return;
+    loadInFlightRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -706,6 +739,7 @@ function IntelligenceSummary({ sessionResults, defaultProjectKey, staleDays }) {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Summary failed.');
     } finally {
+      loadInFlightRef.current = false;
       setBusy(false);
     }
   };
@@ -753,13 +787,15 @@ function IntelligenceSummary({ sessionResults, defaultProjectKey, staleDays }) {
             <MetricTile label="Blocked" value={String(project.blocked)} tone="amberSoft" />
             <MetricTile label="Stale" value={String(project.stale)} tone="cyanSoft" />
           </Inline>
-          <Text>
-            By status:{' '}
-            {project.byStatus
-              .map((entry) => `${entry.status}: ${entry.count}`)
-              .join(', ')}
-            .
-          </Text>
+          {project.byStatus.length > 0 ? (
+            <Text>
+              By status:{' '}
+              {project.byStatus
+                .map((entry) => `${entry.status}: ${entry.count}`)
+                .join(', ')}
+              .
+            </Text>
+          ) : null}
           {project.attention.map((issue) => (
             <Card key={issue.key} tone="amberSoft" accent="amber">
               <Inline space="space.075" shouldWrap alignBlock="center">
@@ -783,7 +819,7 @@ function IntelligenceSummary({ sessionResults, defaultProjectKey, staleDays }) {
 }
 
 
-function FollowUp({ result, defaultProjectKey, onDecision }) {
+function FollowUp({ result, defaultProjectKey, onDecision, disabled }) {
   const [projectKey, setProjectKey] = useState(defaultProjectKey || '');
   const [issueType, setIssueType] = useState('Task');
   const [summary, setSummary] = useState('');
@@ -797,6 +833,17 @@ function FollowUp({ result, defaultProjectKey, onDecision }) {
   const [linkConfirming, setLinkConfirming] = useState(false);
   const [linking, setLinking] = useState(false);
   const [linked, setLinked] = useState(null);
+  // Ref guards alongside state, for queued UI Kit click events (see
+  // ResolutionActions): one confirmation must create at most one issue.
+  const previewInFlightRef = useRef(false);
+  const createInFlightRef = useRef(false);
+  const linkInFlightRef = useRef(false);
+  // Adopt a late-arriving default project key unless already typed.
+  useEffect(() => {
+    if (defaultProjectKey) {
+      setProjectKey((prev) => prev || defaultProjectKey);
+    }
+  }, [defaultProjectKey]);
 
   if (!result || result.status !== 'ok' || result.findings.length === 0) {
     return null;
@@ -804,7 +851,8 @@ function FollowUp({ result, defaultProjectKey, onDecision }) {
   if (created) {
     const originalKeys = (result.issues || []).map((issue) => issue.key);
     const link = async () => {
-      if (linking) return;
+      if (linkInFlightRef.current) return;
+      linkInFlightRef.current = true;
       setLinking(true);
       setError(null);
       try {
@@ -824,6 +872,7 @@ function FollowUp({ result, defaultProjectKey, onDecision }) {
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Linking failed.');
       } finally {
+        linkInFlightRef.current = false;
         setLinking(false);
       }
     };
@@ -856,20 +905,20 @@ function FollowUp({ result, defaultProjectKey, onDecision }) {
               </Text>
               <Button
                 appearance="primary"
-                isDisabled={linking}
+                isDisabled={disabled || linking}
                 onClick={link}
               >
                 {linking ? 'Linking…' : 'Confirm link'}
               </Button>
               <Button
-                isDisabled={linking}
+                isDisabled={disabled || linking}
                 onClick={() => setLinkConfirming(false)}
               >
                 Cancel
               </Button>
             </>
           ) : (
-            <Button onClick={() => setLinkConfirming(true)}>
+            <Button isDisabled={disabled} onClick={() => setLinkConfirming(true)}>
               Link follow-up to original issue
             </Button>
           )
@@ -886,7 +935,8 @@ function FollowUp({ result, defaultProjectKey, onDecision }) {
 
   const create = async () => {
     // Guard against double clicks: one confirmation, one issue.
-    if (creating) return;
+    if (createInFlightRef.current) return;
+    createInFlightRef.current = true;
     setCreating(true);
     setError(null);
     try {
@@ -911,12 +961,14 @@ function FollowUp({ result, defaultProjectKey, onDecision }) {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Creation failed.');
     } finally {
+      createInFlightRef.current = false;
       setCreating(false);
     }
   };
 
   const loadPreview = async () => {
-    if (previewBusy) return;
+    if (previewInFlightRef.current) return;
+    previewInFlightRef.current = true;
     setPreviewBusy(true);
     setError(null);
     try {
@@ -934,6 +986,7 @@ function FollowUp({ result, defaultProjectKey, onDecision }) {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Preview failed.');
     } finally {
+      previewInFlightRef.current = false;
       setPreviewBusy(false);
     }
   };
@@ -953,7 +1006,7 @@ function FollowUp({ result, defaultProjectKey, onDecision }) {
         onChange={(event) => setProjectKey(event.target.value)}
       />
       {!previewLoaded ? (
-        <LoadingButton isLoading={previewBusy} isDisabled={previewBusy} onClick={loadPreview}>
+        <LoadingButton isLoading={previewBusy} isDisabled={disabled || previewBusy} onClick={loadPreview}>
           Preview and edit follow-up
         </LoadingButton>
       ) : (
@@ -990,7 +1043,7 @@ function FollowUp({ result, defaultProjectKey, onDecision }) {
       )}
       {!confirming ? (
         <Button
-          isDisabled={!previewLoaded}
+          isDisabled={disabled || !previewLoaded}
           onClick={() => setConfirming(true)}
         >
           Create follow-up issue from findings
@@ -1002,10 +1055,10 @@ function FollowUp({ result, defaultProjectKey, onDecision }) {
             “{summary}”, listing {result.findings.length} finding(s)?
             This runs as you.
           </Text>
-          <Button appearance="primary" isDisabled={creating} onClick={create}>
+          <Button appearance="primary" isDisabled={disabled || creating} onClick={create}>
             {creating ? 'Creating…' : 'Confirm creation'}
           </Button>
-          <Button isDisabled={creating} onClick={() => setConfirming(false)}>
+          <Button isDisabled={disabled || creating} onClick={() => setConfirming(false)}>
             Cancel
           </Button>
         </>
@@ -1028,8 +1081,10 @@ function AuditLog() {
   const [entries, setEntries] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const loadInFlightRef = useRef(false);
   const load = async () => {
-    if (busy) return;
+    if (loadInFlightRef.current) return;
+    loadInFlightRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -1038,6 +1093,7 @@ function AuditLog() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Audit log failed.');
     } finally {
+      loadInFlightRef.current = false;
       setBusy(false);
     }
   };
@@ -1062,6 +1118,9 @@ function AuditLog() {
             <Lozenge appearance="accent-teal">{entry.action}</Lozenge>
             <Text>{entry.outcome}</Text>
           </Inline>
+          {entry.issueKeys && entry.issueKeys.length > 0 ? (
+            <Text size="small">Issues: {entry.issueKeys.join(', ')}.</Text>
+          ) : null}
           {entry.findingIds && entry.findingIds.length > 0 ? (
             <Text size="small">Findings: {entry.findingIds.join(', ')}.</Text>
           ) : null}
@@ -1100,6 +1159,17 @@ export function VantiqApp({ mode }) {
   const [decisions, setDecisions] = useState([]);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [resultSeq, setResultSeq] = useState(0);
+  const repoRequestRef = useRef(0);
+  const workspaceRequestRef = useRef(0);
+  // Mirror of resultSeq for async completions: a confirmed action
+  // that finishes after a newer analysis must not have its decision
+  // attributed to the new result.
+  const resultSeqRef = useRef(0);
+  // One analysis or connect at a time, guarded by ref as well as the
+  // busy state (queued UI Kit click events can outrun disabled state).
+  const inFlightRef = useRef(false);
+  const prefilledIssueRef = useRef(null);
 
   const issueKey = context?.extension?.issue?.key;
   const projectKey =
@@ -1108,15 +1178,29 @@ export function VantiqApp({ mode }) {
 
   useEffect(() => {
     invoke('getStatus')
-      .then(setStatus)
-      .catch(() => setStatus({ bitbucketConnected: false }));
+      .then((response) =>
+        setStatus(
+          response && typeof response === 'object'
+            ? response
+            : { bitbucketConnected: false },
+        ),
+      )
+      .catch((err) =>
+        setStatus({
+          bitbucketConnected: false,
+          bitbucketError:
+            err instanceof Error ? err.message : 'Bitbucket check failed.',
+        }),
+      );
   }, []);
 
   const loadWorkspaces = () => {
+    const requestId = ++workspaceRequestRef.current;
     setWorkspaceListState('loading');
     setWorkspaceListError(null);
     invoke('listBitbucketWorkspaces', {})
       .then((response) => {
+        if (workspaceRequestRef.current !== requestId) return;
         setWorkspaces(response.workspaces || []);
         if (response.needsAuthorisation) {
           setWorkspaceListState('needs-authorisation');
@@ -1128,6 +1212,7 @@ export function VantiqApp({ mode }) {
         }
       })
       .catch((err) => {
+        if (workspaceRequestRef.current !== requestId) return;
         setWorkspaces([]);
         setWorkspaceListState('error');
         setWorkspaceListError(
@@ -1168,11 +1253,25 @@ export function VantiqApp({ mode }) {
       });
   };
 
+  // Any workspace change invalidates the repository list at once:
+  // an in-flight request for the old workspace must not land under
+  // the new one during the debounce window, and the old list must
+  // not stay selectable while the new one loads.
+  const invalidateRepositories = (slug) => {
+    repoRequestRef.current += 1;
+    setRepositories([]);
+    setRepositoryListError(null);
+    setRepositoryListState(
+      slug.trim().length >= 2 && status && status.bitbucketConnected
+        ? 'loading'
+        : 'idle',
+    );
+  };
+
   const chooseWorkspace = (slug) => {
     setWorkspace(slug);
     setRepository('');
-    setRepositories([]);
-    setRepositoryListState('idle');
+    invalidateRepositories(slug);
   };
 
   // Repository selector follows the workspace value however it was
@@ -1188,27 +1287,82 @@ export function VantiqApp({ mode }) {
   useEffect(() => {
     // Issue panel: prefill the supplied-context path with this issue so
     // the panel does real work even before Bitbucket is connected.
-    if (mode === 'panel' && issueKey && !title) {
+    // Prefill once per issue: clearing the field must not refill it,
+    // and a title the user typed is never overwritten. If the panel
+    // moves to another issue and the title is still the old prefill,
+    // it follows the new issue.
+    if (mode !== 'panel' || !issueKey) return;
+    if (prefilledIssueRef.current === issueKey) return;
+    const previousPrefill = prefilledIssueRef.current
+      ? `${prefilledIssueRef.current} change under review`
+      : null;
+    if (!title || title === previousPrefill) {
       setTitle(`${issueKey} change under review`);
     }
+    prefilledIssueRef.current = issueKey;
   }, [mode, issueKey, title]);
 
+  // Decisions are recorded against the result that was on screen
+  // when the action was confirmed. The handler captures that
+  // result's sequence; if a newer analysis has since replaced it,
+  // the decision is dropped here (the audit log still records the
+  // action) instead of being attributed to the new result.
+  const recordDecision = (seq) => (decision) => {
+    if (resultSeqRef.current === seq) {
+      setDecisions((prev) => [...prev, decision]);
+    }
+  };
+
+  const connectBitbucket = async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await invoke('connectBitbucket', {});
+      if (response && response.bitbucketConnected) {
+        setStatus({ bitbucketConnected: true });
+      } else {
+        setStatus({
+          bitbucketConnected: false,
+          bitbucketError:
+            'Bitbucket connection did not complete. Try connecting again.',
+        });
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Connect failed.');
+    } finally {
+      inFlightRef.current = false;
+      setBusy(false);
+    }
+  };
+
   const run = async (name, payload) => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setBusy(true);
     setError(null);
     try {
       const response = await invoke(name, payload);
+      if (!response || typeof response !== 'object') {
+        throw new Error('Analysis returned no result. Try again.');
+      }
       setDecisions([]);
-      setResultSeq((prev) => prev + 1);
+      resultSeqRef.current += 1;
+      setResultSeq(resultSeqRef.current);
       setResult(response);
-      if (response && response.status === 'ok') {
+      if (response.status === 'ok') {
         // Session-only dashboard counts. Snapshots are stored server-side.
         setSessionResults((prev) => [...prev, response]);
-        if (name === 'analyzePullRequest' && payload.workspace) {
-          const entry = {
-            workspace: payload.workspace,
-            repository: payload.repository,
-          };
+        const entry = {
+          workspace: (payload.workspace || '').trim(),
+          repository: (payload.repository || '').trim(),
+        };
+        if (
+          name === 'analyzePullRequest' &&
+          entry.workspace &&
+          entry.repository
+        ) {
           setRecentSelections((prev) =>
             [
               entry,
@@ -1224,6 +1378,7 @@ export function VantiqApp({ mode }) {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something failed.');
     } finally {
+      inFlightRef.current = false;
       setBusy(false);
     }
   };
@@ -1277,15 +1432,7 @@ export function VantiqApp({ mode }) {
             requests, or use the supplied-context check below without it.
           </Text>
           {status.bitbucketError ? <Text>{status.bitbucketError}</Text> : null}
-          <LoadingButton appearance="primary" isLoading={busy} isDisabled={busy} onClick={async () => {
-            setBusy(true); setError(null);
-            try {
-              const response = await invoke('connectBitbucket', {});
-              setStatus({ bitbucketConnected: Boolean(response && response.bitbucketConnected) });
-            } catch (err) {
-              setError(err instanceof Error ? err.message : 'Connect failed.');
-            } finally { setBusy(false); }
-          }}>
+          <LoadingButton appearance="primary" isLoading={busy} isDisabled={busy} onClick={connectBitbucket}>
             Connect Bitbucket
           </LoadingButton>
         </SectionMessage>
@@ -1377,7 +1524,12 @@ export function VantiqApp({ mode }) {
               }))}
               value={
                 workspace
-                  ? { label: workspace, value: workspace }
+                  ? {
+                      label:
+                        workspaces.find((entry) => entry.slug === workspace)
+                          ?.name || workspace,
+                      value: workspace,
+                    }
                   : null
               }
               onChange={(option) =>
@@ -1424,7 +1576,13 @@ export function VantiqApp({ mode }) {
               }))}
               value={
                 repository
-                  ? { label: repository, value: repository }
+                  ? {
+                      label:
+                        repositories.find(
+                          (entry) => entry.slug === repository,
+                        )?.name || repository,
+                      value: repository,
+                    }
                   : null
               }
               onChange={(option) =>
@@ -1444,7 +1602,10 @@ export function VantiqApp({ mode }) {
         id="workspace"
         placeholder="e.g. preshly90-dev"
         value={workspace}
-        onChange={(event) => setWorkspace(event.target.value)}
+        onChange={(event) => {
+          setWorkspace(event.target.value);
+          invalidateRepositories(event.target.value);
+        }}
       />
       <Label labelFor="repository">Repository</Label>
       <Textfield
@@ -1536,6 +1697,19 @@ export function VantiqApp({ mode }) {
           <Text>{error}</Text>
         </SectionMessage>
       ) : null}
+      {result && result.status === 'needs-bitbucket-authorisation' ? (
+        // Credentials can expire after the status check said
+        // connected, when the connect banner above is hidden. Always
+        // leave a reconnect path next to the warning it resolves.
+        <SectionMessage appearance="information" title="Reconnect Bitbucket">
+          <Text>
+            Connect Bitbucket, then analyse the pull request again.
+          </Text>
+          <LoadingButton appearance="primary" isLoading={busy} isDisabled={busy} onClick={connectBitbucket}>
+            Connect Bitbucket
+          </LoadingButton>
+        </SectionMessage>
+      ) : null}
       <Findings result={result} />
       <IntelligencePanel key={`intel-${resultSeq}`} result={result} />
       <InvestigationReport result={result} decisions={decisions} />
@@ -1544,17 +1718,15 @@ export function VantiqApp({ mode }) {
       <ResolutionActions
         key={`resolution-${resultSeq}`}
         result={result}
-        onDecision={(decision) =>
-          setDecisions((prev) => [...prev, decision])
-        }
+        disabled={busy}
+        onDecision={recordDecision(resultSeq)}
       />
       <FollowUp
         key={`followup-${resultSeq}`}
         result={result}
         defaultProjectKey={projectKey}
-        onDecision={(decision) =>
-          setDecisions((prev) => [...prev, decision])
-        }
+        disabled={busy}
+        onDecision={recordDecision(resultSeq)}
       />
       {mode === 'global' ? <AuditLog /> : null}
       {mode === 'global' ? (

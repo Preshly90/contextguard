@@ -28,7 +28,9 @@ change before requesting review.
 4. The investigation report shows the pull request summary, linked
    issues and states, evidence timeline, what changed since the last
    analysis, files and sensitive paths, findings with explanations,
-   recommended next actions, and reviewer decisions.
+   recommended next actions, and reviewer decisions. The same
+   analysis carries a Merge Readiness Score, Blast Radius Map, Risk
+   Timeline Replay and Smart Reviewer Routing.
 5. The reviewer confirms any Jira write in the dashboard: follow-up
    issue with an editable preview, findings comment, in-progress
    transition, or linking the follow-up to the original issue. Every
@@ -47,7 +49,8 @@ a change is unsafe.
 ## Change detection
 
 Each analysis stores a minimal snapshot per pull request in Forge
-storage. The next analysis diffs against it: issue reopened,
+storage; supplied-context checks are keyed by a hash of the supplied
+title and branch, never the text itself. The next analysis diffs against it: issue reopened,
 dependency became blocked, critical file added, linked issue replaced
 or removed, and the reverse of each. The first analysis says plainly
 there is no previous snapshot.

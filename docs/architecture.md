@@ -52,7 +52,10 @@ The Jira issue panel shares the dashboard components inside an issue.
   mentioning the issue keys or relevant terms. Relationship mapping
   queries Teamwork Graph and assembles connected context from the
   retrieved records. Risk analysis is the deterministic rule set in
-  `src/rules.ts`.
+  `src/rules.ts`. `src/intelligence.ts` derives the Merge Readiness
+  Score, Blast Radius Map, Risk Timeline Replay and Smart Reviewer
+  Routing from the same analysis, returned to the dashboard, Rovo
+  agent and MCP tools.
 - The risk engine is the rule set plus evidence and recommendations
   on every finding.
 - The Rovo agent and MCP tools share two read-only actions,
@@ -79,12 +82,16 @@ The Jira issue panel shares the dashboard components inside an issue.
 - Confluence knowledge shows an honest empty or unavailable message
   when nothing is found or search cannot run.
 - The dashboard summary uses live Jira data and counts from the
-  current session only. The only stored data is one minimal analysis
-  snapshot per pull request in Forge storage, for change detection:
-  pull request identity, linked issue keys with status and blocked
-  state, matched critical file paths, finding rule ids and
-  severities, timestamp. No personal data, no file contents, no
-  tokens. Each analysis overwrites the previous snapshot.
+  current session only. Stored data in Forge storage is one minimal
+  analysis snapshot per pull request, for change detection (pull
+  request identity, linked issue keys with status and blocked state,
+  matched critical file paths, finding rule ids and severities,
+  timestamp; supplied-context checks are keyed by a hash of the
+  supplied title and branch), plus the confirmed-action audit log,
+  latest 50 entries. Snapshots hold no personal data, no file
+  contents and no tokens; the audit log holds the confirming account
+  id described in PRIVACY.md. Each analysis overwrites the previous
+  snapshot for that pull request.
 - Every analysis is an investigation report with fixed sections,
   and every finding carries a Context Confidence Engine tier
   (confirmed, strong, suggestion) with its basis signals, separate

@@ -140,7 +140,11 @@ export interface LinkedIssue {
    */
   blockedSignals?: string[];
   url: string;
-  /** ISO 8601 timestamp of the issue's last update. */
+  /**
+   * ISO 8601 timestamp of the issue's last update, or "" when the
+   * host did not supply a usable one. Consumers must skip "" rather
+   * than treat it as a real (epoch) date.
+   */
   updatedAt: string;
   /**
    * Plain-text issue description, when the host fetched it. Used to

@@ -93,11 +93,44 @@ function optionalString(value: unknown): string | undefined {
 }
 
 function requirePullRequestId(value: unknown): number {
-  const id = typeof value === "string" ? Number(value) : value;
-  if (typeof id !== "number" || !Number.isInteger(id) || id <= 0) {
+  // Digits only for strings: Number() would also accept "0x10",
+  // "1e3" and "3.0", none of which are pull request ids as typed.
+  const id =
+    typeof value === "string" && /^\d+$/.test(value.trim())
+      ? Number(value.trim())
+      : value;
+  if (
+    typeof id !== "number" ||
+    !Number.isSafeInteger(id) ||
+    id <= 0
+  ) {
     throw new Error('"pullRequestId" must be a positive integer.');
   }
   return id;
+}
+
+/**
+ * Findings supplied by the UI for a confirmed write. Every field the
+ * write paths read is validated here, once, instead of each resolver
+ * casting a partial shape (the comment path previously accepted
+ * findings with no id or severity, which then landed in the audit
+ * log and comment text as undefined).
+ */
+function parseSuppliedFindings(value: unknown): RiskFinding[] {
+  const severities = new Set(["high", "medium", "low", "info"]);
+  const confidences = new Set(["high", "medium", "low"]);
+  return (Array.isArray(value) ? value : [])
+    .map((finding) => asRecord(finding))
+    .filter(
+      (finding) =>
+        typeof finding.id === "string" &&
+        finding.id !== "" &&
+        typeof finding.summary === "string" &&
+        typeof finding.recommendation === "string" &&
+        severities.has(finding.severity as string) &&
+        confidences.has(finding.confidence as string),
+    )
+    .slice(0, 20) as unknown as RiskFinding[];
 }
 
 /**
@@ -108,7 +141,16 @@ function requirePullRequestId(value: unknown): number {
  */
 function extractSiteUrl(payload: unknown, context: unknown): string | undefined {
   const contextRecord = asRecord(context);
-  if (typeof contextRecord.siteUrl === "string") return contextRecord.siteUrl;
+  if (typeof contextRecord.siteUrl === "string") {
+    try {
+      const url = new URL(contextRecord.siteUrl);
+      if (url.protocol === "https:" || url.protocol === "http:") {
+        return url.origin;
+      }
+    } catch {
+      // Fall through to the payload shape below.
+    }
+  }
   const payloadContext = asRecord(asRecord(payload).context);
   const jiraUrl = asRecord(payloadContext.jira).url;
   if (typeof jiraUrl === "string") {
@@ -132,15 +174,17 @@ async function readJson(
 ): Promise<RawJson> {
   const text = await response.text();
   if (!response.ok) {
-    const retryAfter = Number(
-      response.headers?.get("retry-after") ?? "",
-    );
+    // Retry-After is either delay-seconds or an HTTP date.
+    const retryAfterRaw = response.headers?.get("retry-after") ?? "";
+    const retryAfterSeconds = /^\d+$/.test(retryAfterRaw.trim())
+      ? Number(retryAfterRaw.trim())
+      : Math.ceil((Date.parse(retryAfterRaw) - Date.now()) / 1000);
     throw new UpstreamError(
       source,
       response.status,
       text.slice(0, 300),
-      Number.isFinite(retryAfter) && retryAfter > 0
-        ? retryAfter
+      Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+        ? retryAfterSeconds
         : undefined,
     );
   }
@@ -565,7 +609,14 @@ async function runSuppliedContextAnalysis(
       title: requireString(payload.title, "title"),
       description: optionalString(payload.description),
       sourceBranch: optionalString(payload.sourceBranch),
-      changedFiles: payload.changedFiles === undefined ? undefined : parseCriticalPaths(payload.changedFiles),
+      // An empty string means "not supplied" (files unchecked), not
+      // "checked, none changed" — the two score and report differently.
+      changedFiles:
+        payload.changedFiles === undefined ||
+        (typeof payload.changedFiles === "string" &&
+          payload.changedFiles.trim() === "")
+          ? undefined
+          : parseCriticalPaths(payload.changedFiles),
       url: optionalString(payload.url),
     },
     ports,
@@ -678,15 +729,7 @@ resolver.define("createFollowUp", async ({ payload, context }) => {
       "Follow-up creation requires explicit human confirmation in the UI.",
     );
   }
-  const findings = (Array.isArray(record.findings) ? record.findings : [])
-    .map((finding) => asRecord(finding))
-    .filter(
-      (finding) =>
-        typeof finding.id === "string" &&
-        typeof finding.summary === "string" &&
-        typeof finding.recommendation === "string",
-    )
-    .slice(0, 20) as unknown as RiskFinding[];
+  const findings = parseSuppliedFindings(record.findings);
   if (findings.length === 0) {
     throw new Error("No findings were supplied for the follow-up issue.");
   }
@@ -749,15 +792,7 @@ resolver.define("createFollowUp", async ({ payload, context }) => {
  */
 resolver.define("previewFollowUp", async ({ payload }) => {
   const record = asRecord(payload);
-  const findings = (Array.isArray(record.findings) ? record.findings : [])
-    .map((finding) => asRecord(finding))
-    .filter(
-      (finding) =>
-        typeof finding.id === "string" &&
-        typeof finding.summary === "string" &&
-        typeof finding.recommendation === "string",
-    )
-    .slice(0, 20) as unknown as RiskFinding[];
+  const findings = parseSuppliedFindings(record.findings);
   if (findings.length === 0) {
     throw new Error("No findings were supplied for the follow-up preview.");
   }
@@ -853,14 +888,7 @@ resolver.define("addFindingsComment", async ({ payload, context }) => {
       "This action requires explicit human confirmation in the UI.",
     );
   }
-  const findings = (Array.isArray(record.findings) ? record.findings : [])
-    .map((finding) => asRecord(finding))
-    .filter(
-      (finding) =>
-        typeof finding.summary === "string" &&
-        typeof finding.recommendation === "string",
-    )
-    .slice(0, 20) as unknown as RiskFinding[];
+  const findings = parseSuppliedFindings(record.findings);
   const issueKey = requireString(record.issueKey, "issueKey");
   const result = await addFindingsComment(
     {

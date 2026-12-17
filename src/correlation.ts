@@ -86,6 +86,9 @@ function extractFromText(text: string, source: IssueKeySource): IssueKeyMatch[] 
     const number = match[2];
     if (prefix === undefined || number === undefined) continue;
     if (NON_JIRA_PREFIXES.has(prefix)) continue;
+    // Digit-suffixed variants of the same standards: UTF8-16, SHA256-1,
+    // HTTP2-404, ISO8601-2 and the like are not project keys either.
+    if (NON_JIRA_PREFIXES.has(prefix.replace(/\d+$/, ""))) continue;
     const issueNumber = Number(number);
     if (!Number.isSafeInteger(issueNumber) || issueNumber <= 0) continue;
     matches.push({

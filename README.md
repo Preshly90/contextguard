@@ -29,9 +29,9 @@ produce the same findings.
 | Rule | Fires when | Severity |
 | --- | --- | --- |
 | R-01 | A linked issue is not done | Medium, High if the issue priority is Highest or High |
-| R-02 | A linked issue is blocked | High |
+| R-02 | A linked, unresolved issue is blocked | High |
 | R-03 | No Jira key appears in the pull request and the project requires a work item | Info, low confidence |
-| R-04 | None of the significant terms from the acceptance criteria appear in the pull request or linked issues | Info, review suggestion only |
+| R-04 | None of the significant terms from the acceptance criteria appear in the pull request title, description, branch, commits or changed files, or in linked issue summaries | Info, review suggestion only |
 | R-05 | A linked, unresolved issue has not been updated within the configured stale window | Info |
 | R-06 | Changed files fall under a critical path | Medium |
 
@@ -39,8 +39,8 @@ Issue keys are read from the pull request title, description, source
 branch and commit messages. Keys match uppercase only, with a denylist
 for lookalikes such as UTF-8 and SHA-256.
 
-Default critical paths cover auth, session, payments, billing and
-migrations. Acceptance criteria are read from the linked issue
+Default critical paths are src/auth, src/session, src/payment,
+src/payments, src/billing, db/migrations and **/migrations/**. Acceptance criteria are read from the linked issue
 description when the caller does not supply them.
 
 ## Surfaces
@@ -79,7 +79,9 @@ and reviewer decisions and resolution status. Empty sections say so
 plainly.
 
 Change detection is the differentiator. Each analysis stores a
-minimal snapshot per pull request in Forge storage and the next
+minimal snapshot per pull request in Forge storage (supplied-context
+checks are keyed by a hash of the supplied title and branch, never the
+text itself) and the next
 analysis diffs against it: an issue reopened, a dependency became
 blocked, a critical file was added to the change, the linked issue
 was replaced or removed, and the reverse of each. The first analysis
@@ -132,7 +134,8 @@ The demo site runs project CG with issues CG-1 to CG-7 and six sample
 pull requests in the contextguard-demo Bitbucket repository. Each pull
 request is designed against the rules: one clean and well linked, one
 with no work item, one touching session and auth code, one whose change
-does not match its linked issue. The design and the expected findings
+does not match its linked issue, one linked to a blocked issue, and one
+linked to a stale issue. The design and the expected findings
 are in docs/sample-data.md. scripts/seed-sample-prs.py recreates the
 pull requests through the Bitbucket API.
 
@@ -146,10 +149,12 @@ npm test
 npm run typecheck
 ```
 
-The core in src/contracts.ts, src/correlation.ts and src/rules.ts has
-no dependencies and no network calls. The service layer in
-src/backend/service.ts is tested with stub ports. src/backend/index.ts
-is the only file that touches the Forge API.
+The core in src/contracts.ts, src/correlation.ts, src/rules.ts,
+src/snapshot.ts and src/intelligence.ts has no runtime dependencies
+and no network calls. The service layer in src/backend/service.ts is
+tested with stub ports. src/backend/index.ts is the only backend file
+that touches the Forge APIs and Forge storage; the UI Kit frontend in
+src/frontend/main-ui-kit/ uses @forge/react and @forge/bridge.
 
 ## Deploying
 
@@ -202,8 +207,9 @@ never committed to this repository.
   verified live on the demo site. Change detection was proven
   across two analyses of the same pull request with a blocked label
   added between them. Tests pass 123 of 123.
-- Deployed state, 14 December 2026: development 5.2.0 and
-  production 4.1.0. Workspace and repository selectors are verified
+- Deployed state, 16 December 2026: development 5.3.0 and
+  production 4.2.0, the renamed VANTIQ build. Workspace and
+  repository selectors are verified
   live on the demo site, populating from Bitbucket. The MCP tool
   path returned a live direct-read summary for pull request 3. The
   Rovo app agent still returns the honest supplied-context fallback,
@@ -218,4 +224,12 @@ never committed to this repository.
 
 ## Intelligence features
 
-Every analysis now includes a Merge Readiness Score with transparent deductions, a Blast Radius Map of linked issues, sensitive areas, knowledge and connected context, a Risk Timeline Replay of timestamped evidence, and Smart Reviewer Routing by sensitive area, blocker and connected people. The same intelligence is returned to the dashboard, Rovo agent and MCP tools.
+Every analysis in the current code includes a Merge Readiness Score
+with transparent deductions, a Blast Radius Map of linked issues,
+sensitive areas, knowledge and connected context, a Risk Timeline
+Replay of timestamped evidence, and Smart Reviewer Routing by
+sensitive area, blocker and connected people. The same intelligence
+is returned to the dashboard, Rovo agent and MCP tools. These
+features are implemented and unit tested in the current code; they
+are not claimed live until the build containing them is deployed and
+verified, since the 16 December deployed versions above predate them.

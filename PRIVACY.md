@@ -1,6 +1,6 @@
 # VANTIQ Privacy Policy
 
-Last updated: 13 December 2026
+Last updated: 17 December 2026
 
 VANTIQ is an Atlassian Forge platform. It connects development activity in Bitbucket, project issues in Jira and organisational knowledge in Confluence to identify and explain delivery risk for the person who ran the check.
 
@@ -8,10 +8,10 @@ VANTIQ is an Atlassian Forge platform. It connects development activity in Bitbu
 
 When you run a check, VANTIQ reads only what that check needs:
 
-- From Jira, acting as you: the issues mentioned in the pull request, including their key, summary, status, priority, description, last-updated date, assignee and reporter names, and issue links. For the dashboard project summary, the most recently updated issues in a project you name.
+- From Jira, acting as you: the issues mentioned in the pull request, including their numeric id, key, summary, status, priority, description, labels, last-updated date, assignee and reporter names, and issue links. For the dashboard project summary, the most recently updated issues in a project you name.
 - From Confluence, acting as you: search results for pages mentioning the linked issue keys or relevant terms, including page titles, spaces, links and short excerpts.
-- From Teamwork Graph, acting as you and only where an admin has granted the read scopes: related work items, linked pull requests, goals and page contributor names for the issues and pages in the check.
-- From Bitbucket, only if you connect it: the workspaces and repositories you can access, for the selectors, and the pull request you name, including its title, description, source branch, commit messages and the list of changed files. VANTIQ does not read file contents.
+- From Teamwork Graph, acting as you and only where an admin has granted the read scopes: related work items, linked pull requests, goals, page contributor names and linked pages for the issues and pages in the check.
+- From Bitbucket, only if you connect it: the workspaces and repositories you can access, for the selectors, and the pull request you name, including its title, description, source branch, author display name, state, creation and update times, commit messages and the list of changed files. VANTIQ does not read file contents.
 - Anything you type or paste into VANTIQ yourself, such as a pull request title, branch name, changed file paths, acceptance criteria or critical paths.
 
 ## What VANTIQ writes
@@ -20,7 +20,7 @@ VANTIQ writes to Jira only when you review the findings and confirm each action 
 
 ## What VANTIQ stores
 
-For change detection, each analysis stores one small snapshot per pull request in Atlassian Forge storage, inside your site's app installation. A snapshot contains only the Bitbucket workspace, repository and pull request number, the linked Jira issue keys with their status and blocked state, the changed file paths that matched a critical path, the finding rule ids and severities, and the analysis timestamp. It contains no names, no issue summaries or descriptions, no file contents and no tokens.
+For change detection, each analysis stores one small snapshot per pull request in Atlassian Forge storage, inside your site's app installation. A snapshot contains only the Bitbucket workspace, repository and pull request number, the linked Jira issue keys with their status and blocked state, the changed file paths that matched a critical path, the finding rule ids and severities, and the analysis timestamp. For a supplied-context check there is no pull request, so the snapshot identity is the literal supplied-context marker and its storage key includes a short hash of the supplied title and branch, never the text itself. It contains no names, no issue summaries or descriptions, no file contents and no tokens.
 
 The next analysis of the same pull request compares against the snapshot and reports what changed, for example an issue reopened or a dependency becoming blocked. Each analysis overwrites the previous snapshot, so only the latest snapshot per pull request is kept. Snapshots stay until the next analysis overwrites them or the app is uninstalled. Dashboard session counts and recent workspace selections live only in the open page.
 

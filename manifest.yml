@@ -1,7 +1,8 @@
 # VANTIQ — Codegeist 2026 Forge app.
 #
-# app.id below is the real registered app id (created outside this local
-# de-risk pass). Do not replace it with a placeholder.
+# app.id below is the real registered app id. Do not replace it with
+# a placeholder. The rovo:agent and rovo:mcp module keys keep their
+# original contextguard-* names deliberately; display names are VANTIQ.
 #
 # A clearer view of engineering risk.
 # Architecture: docs/architecture.md. The dashboard is the Jira global
@@ -49,8 +50,9 @@ modules:
           It is organised to answer: what is blocking this pull
           request, which linked issues remain unresolved, what
           evidence supports a finding, what changed since the last
-          analysis, and what the reviewer should investigate next.
-          Quote the relevant section. Never invent conclusions,
+          analysis, what the reviewer should investigate next, and the
+          merge readiness, blast radius, timeline replay and reviewer
+          routing sections. Quote the relevant section. Never invent conclusions,
           blockers, evidence or changes that are not in the result.
           If a section says there is no data, say that plainly.
         - Report findings exactly as the action returns them, with
@@ -93,7 +95,8 @@ modules:
       description: >
         Analyse a Bitbucket pull request against linked Jira issues.
         Returns an investigation report with blockers, evidence,
-        confidence tiers, changes and next actions. Read-only.
+        confidence tiers, changes, next actions, merge readiness,
+        blast radius, timeline replay and reviewer routing. Read-only.
       inputs:
         workspace:
           title: Bitbucket workspace
@@ -122,8 +125,9 @@ modules:
           type: string
           required: false
           description: Optional comma-separated sensitive path prefixes or globs, for
-            example src/auth, db/migrations/**. Defaults to common sensitive
-            paths (auth, session, payments, billing, migrations) when omitted
+            example src/auth, db/migrations/**. Defaults to src/auth,
+            src/session, src/payment, src/payments, src/billing,
+            db/migrations and **/migrations/** when omitted
         staleDays:
           title: Stale after (days)
           type: integer
@@ -145,7 +149,8 @@ modules:
       description: >
         Analyse supplied pull-request context against live Jira issues.
         Returns the same investigation report, including change
-        detection. Read-only, no Bitbucket access needed.
+        detection, merge readiness, blast radius, timeline replay and
+        reviewer routing. Read-only, no Bitbucket access needed.
       inputs:
         title:
           title: Pull request title
@@ -179,7 +184,8 @@ modules:
           type: string
           required: false
           description: Optional comma-separated sensitive path prefixes or globs.
-            Defaults to common sensitive paths when omitted
+            Defaults to src/auth, src/session, src/payment, src/payments,
+            src/billing, db/migrations and **/migrations/** when omitted
         staleDays:
           title: Stale after (days)
           type: integer
@@ -248,8 +254,8 @@ permissions:
 # scopes are deliberately omitted: Bitbucket defines scopes on the OAuth
 # consumer and does not support the scope parameter on grant requests,
 # and Forge provider scopes cannot be removed once set (removing one
-# means a new provider key). The spike verifies whether omitting them
-# works end to end before anything sticky is declared.
+# means a new provider key). Omitting them is verified live on the
+# dashboard consent flow; do not add scopes speculatively.
 providers:
   auth:
     - key: bitbucket

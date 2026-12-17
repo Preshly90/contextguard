@@ -19,8 +19,10 @@ the app does with it, and where the limits are.
   no registration.
   Source: https://developer.atlassian.com/platform/teamwork-graph/curated-queries/
 - Operation names must match the `[company]_[operation]` shape.
-  VANTIQ uses `vantiq_issueGraph` and
-  `vantiq_pagePeople`. Invalid names can fail with HTTP 200
+  VANTIQ uses one operation per traversal: `vantiq_issueHierarchy`,
+  `vantiq_issuePullRequests`, `vantiq_issueGoals`,
+  `vantiq_pageContributors` and `vantiq_pageLinkedPages`. Invalid
+  names can fail with HTTP 200
   plus GraphQL errors, so the code checks the errors array, not only
   the HTTP status.
 - Scopes are read-only and per object type, and must be granted by a
@@ -31,7 +33,8 @@ the app does with it, and where the limits are.
 
 ## What VANTIQ queries
 
-For up to three linked Jira issues per analysis, one operation reads:
+For up to three linked Jira issues per analysis, separate traversal
+operations read:
 
 - `jiraWorkItemHierarchy`: parent, child, blocking, blocked-by and
   linked work items.
@@ -39,7 +42,8 @@ For up to three linked Jira issues per analysis, one operation reads:
   the work item in the graph.
 - `jiraWorkItemGoals`: goals the work item contributes to.
 
-For up to three related Confluence pages, one operation reads:
+For up to three related Confluence pages, separate traversal
+operations read:
 
 - `confluencePageContributors`: people who contributed to the page.
 - `confluencePageLinkedConfluencePages`: pages linked from it.
@@ -74,10 +78,11 @@ fabricated.
 ## Verification status
 
 Implemented and unit tested with stubbed graph responses, including
-success, empty and GraphQL-error shapes. Not yet verified live: that
-needs the major-version deployment, admin scope grant, and a check on
-the demo site. Until then, live behaviour is unproven and the
-fallback labelling is what users will see if scopes are missing.
+success, empty and GraphQL-error shapes. Verified live on the demo
+site: graph relationships returned and were labelled as Teamwork
+Graph. Results still depend on the site granting the graph scopes
+and on data existing; when no relationships return, the dashboard
+labels the fallback as connected context assembled from the records.
 
 ## Live schema correction, 13 December 2026
 
@@ -94,8 +99,9 @@ Field audit against the object type reference:
 - AtlassianGoal: no `title`. Use `name`, `key`, `url`.
 - ExternalPullRequest: `title`, `displayId`, `url` exist.
 - ConfluencePage: `title`, `webUrl` exist.
-- AtlassianUser: `name` selected, with displayName and id fallbacks
-  in code.
+- AtlassianUser: `id` and `name` selected. The normaliser also
+  accepts a displayName field if one is ever returned, but the query
+  does not select it.
 
 Queries are now one traversal per request (hierarchy, linked pull
 requests, goals, contributors, linked pages) so one schema surprise

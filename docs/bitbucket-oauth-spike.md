@@ -1,13 +1,14 @@
 # Bitbucket external OAuth — draft and live spike plan
 
-Status: **provider draft in place; OAuth consumer still needed.** The
-app itself is registered (Forge CLI, developer space `preshly90`) and
-`forge lint` passes on the full manifest including this provider with a
-placeholder `clientId`. No OAuth consumer exists yet and no secret has
-been set, so live Bitbucket reads are unproven until spike steps 1-4
-run. A development deploy was attempted on 13 Dec 2026 and failed on a
-network disconnect during packaging; it still needs a successful
-deploy + install before the consent flow can be tested.
+Status update, 17 December 2026: **this spike is complete and the
+plan below is historical.** The OAuth consumer exists, its client id
+is in `manifest.yml`, the secret is set per environment, and live
+Bitbucket reads through per-user OAuth are verified on the dashboard
+(consent, pull request, commits, diffstat, workspace and repository
+selectors). Provider `scopes` remain deliberately omitted. The one
+path still not claimed is direct Bitbucket read inside the Rovo app
+agent; see docs/rovo-bitbucket-auth.md. The original status and
+steps are kept below as the record of how it was proven.
 
 Why this route: a single Forge app cannot span Jira and Bitbucket
 modules, so VANTIQ is a Jira app (global page, issue panel, Rovo
@@ -30,7 +31,8 @@ Jira issues) needs no Bitbucket access at all.
   `id: uuid`, `displayName: display_name`.
 - API remote `bitbucket-api` = `https://api.bitbucket.org`; the backend
   calls `/2.0/repositories/{workspace}/{repo}/pullrequests/{id}` plus
-  `/commits` and `/diffstat`.
+  `/commits` and `/diffstat`, and the workspace and repository list
+  endpoints behind the dashboard selectors.
 - Egress allowlist: `https://api.bitbucket.org` and
   `https://bitbucket.org` under `permissions.external.fetch.backend`.
 - Functions that touch Bitbucket (`resolver`, `resolver-2`,

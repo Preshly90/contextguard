@@ -197,10 +197,23 @@ const STOPWORDS = new Set([
 export function significantKeywords(text: string): string[] {
   const seen = new Set<string>();
   const keywords: string[] = [];
-  for (const word of text.toLowerCase().split(/[^a-z0-9]+/)) {
-    if (word.length < 4 || STOPWORDS.has(word) || seen.has(word)) continue;
+  const add = (word: string) => {
+    if (word.length < 4 || STOPWORDS.has(word) || seen.has(word)) return;
     seen.add(word);
     keywords.push(word);
+  };
+  for (const token of text.split(/[^A-Za-z0-9]+/)) {
+    if (!token) continue;
+    // Split camelCase so "paymentGateway" in a title, branch or file
+    // path matches "payment gateway" in acceptance criteria (and the
+    // reverse). The whole compound is kept as well.
+    const parts = token
+      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+      .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+      .toLowerCase()
+      .split(" ");
+    for (const part of parts) add(part);
+    if (parts.length > 1) add(token.toLowerCase());
   }
   return keywords;
 }
@@ -324,7 +337,20 @@ export function staleContextRule(input: RuleInput): RiskFinding[] {
   return findings;
 }
 
+const globCache = new Map<string, RegExp | null>();
+
 function globToRegExp(glob: string): RegExp | null {
+  // matchesCriticalPath runs per file per pattern (and again for the
+  // report and snapshot); cache the compiled form, bounded.
+  const cached = globCache.get(glob);
+  if (cached !== undefined) return cached;
+  const compiled = compileGlob(glob);
+  if (globCache.size >= 128) globCache.clear();
+  globCache.set(glob, compiled);
+  return compiled;
+}
+
+function compileGlob(glob: string): RegExp | null {
   // Reject pathological patterns instead of risking catastrophic
   // backtracking from repeated ** segments (ReDoS via config input).
   if (glob.length > 200 || (glob.match(/\*\*/g) ?? []).length > 3) return null;
@@ -361,9 +387,19 @@ function globToRegExp(glob: string): RegExp | null {
  * "src/authentication/login.ts". Patterns with "*" or "?" are globs,
  * where "*" stays within one path segment and "**" crosses segments.
  */
+/** Canonical form of a configured critical path, for matching/deduping. */
+export function normaliseCriticalPath(pattern: string): string {
+  return pattern
+    .trim()
+    .replace(/\\/g, "/")
+    .replace(/^(?:\.\/)+/, "")
+    .replace(/^\/+/, "")
+    .replace(/\/+$/, "");
+}
+
 export function matchesCriticalPath(file: string, pattern: string): boolean {
   const normalizedFile = file.replace(/\\/g, "/").replace(/^(?:\.\/)+/, "").replace(/^\/+/, "");
-  const normalizedPattern = pattern.trim().replace(/\\/g, "/").replace(/^(?:\.\/)+/, "").replace(/^\/+/, "").replace(/\/+$/, "");
+  const normalizedPattern = normaliseCriticalPath(pattern);
   if (normalizedPattern.length === 0) {
     return false;
   }
@@ -390,7 +426,12 @@ export function sensitiveComponentRule(input: RuleInput): RiskFinding[] {
     return [];
   }
   const findings: RiskFinding[] = [];
-  for (const criticalPath of [...new Set(config.criticalPaths)]) {
+  // Dedupe after normalising: "src/auth", "src/auth/" and "./src/auth"
+  // are one sensitive area, not three findings (and three score hits).
+  const criticalPaths = [
+    ...new Set(config.criticalPaths.map(normaliseCriticalPath)),
+  ].filter(Boolean);
+  for (const criticalPath of criticalPaths) {
     const matchedFiles = [...new Set(changedFiles)].filter((file) =>
       matchesCriticalPath(file, criticalPath),
     );

@@ -111,12 +111,27 @@ function sanitiseKeyPart(part: string): string {
  * characters, so workspace and repository are sanitised first.
  */
 export function snapshotStorageKey(identity: SnapshotIdentity): string {
+  const parts = [
+    identity.workspace,
+    identity.repository,
+    ...(identity.discriminator ? [identity.discriminator] : []),
+  ];
   const base =
     `snapshot:${sanitiseKeyPart(identity.workspace)}:` +
     `${sanitiseKeyPart(identity.repository)}:${identity.pullRequestId}`;
-  return identity.discriminator
+  const key = identity.discriminator
     ? `${base}:${sanitiseKeyPart(identity.discriminator)}`
     : base;
+  // Sanitising/truncating can make distinct identities collide
+  // ("a/b" vs "a-b", or names differing past 80 chars), which would
+  // diff one pull request against another's snapshot. When any part
+  // was altered, append a hash of the raw identity to keep keys
+  // distinct. Ordinary Bitbucket slugs are unaltered, so their keys
+  // (and stored snapshots) are unchanged.
+  const altered = parts.some((part) => sanitiseKeyPart(part) !== part);
+  return altered
+    ? `${key}:${hashDiscriminator(parts.join("\n") + `\n${identity.pullRequestId}`)}`
+    : key;
 }
 
 /** Small stable hash (FNV-1a) for supplied-context identity. */
@@ -170,14 +185,18 @@ export function parseSnapshot(value: unknown): AnalysisSnapshot | undefined {
     typeof record.workspace !== "string" ||
     typeof record.repository !== "string" ||
     typeof record.pullRequestId !== "number" ||
-    !Number.isFinite(record.pullRequestId) ||
+    !Number.isInteger(record.pullRequestId) ||
+    record.pullRequestId < 0 ||
     record.workspace === "" ||
     record.repository === "" ||
-    Number.isNaN(Date.parse(record.analysedAt as string)) ||
     typeof record.analysedAt !== "string" ||
+    Number.isNaN(Date.parse(record.analysedAt)) ||
     !Array.isArray(record.linkedIssues) ||
     !Array.isArray(record.criticalFiles) ||
-    !Array.isArray(record.findings)
+    !Array.isArray(record.findings) ||
+    record.linkedIssues.length > 5000 ||
+    record.criticalFiles.length > 5000 ||
+    record.findings.length > 5000
   ) {
     return undefined;
   }
@@ -187,7 +206,9 @@ export function parseSnapshot(value: unknown): AnalysisSnapshot | undefined {
     const issue = entry as Record<string, unknown>;
     if (
       typeof issue.key !== "string" ||
+      issue.key === "" ||
       typeof issue.status !== "string" ||
+      issue.status === "" ||
       (issue.statusCategory !== "todo" &&
         issue.statusCategory !== "in-progress" &&
         issue.statusCategory !== "done") ||
@@ -213,7 +234,9 @@ export function parseSnapshot(value: unknown): AnalysisSnapshot | undefined {
     const finding = entry as Record<string, unknown>;
     if (
       typeof finding.id !== "string" ||
+      finding.id === "" ||
       typeof finding.rule !== "string" ||
+      finding.rule === "" ||
       (finding.severity !== "high" &&
         finding.severity !== "medium" &&
         finding.severity !== "low" &&
@@ -232,9 +255,15 @@ export function parseSnapshot(value: unknown): AnalysisSnapshot | undefined {
     workspace: record.workspace,
     repository: record.repository,
     pullRequestId: record.pullRequestId,
-    linkedIssues,
-    criticalFiles,
-    findings,
+    // Dedupe like buildSnapshot does, so a hand-edited or corrupted
+    // stored value cannot produce duplicate change events.
+    linkedIssues: [
+      ...new Map(linkedIssues.map((issue) => [issue.key, issue])).values(),
+    ],
+    criticalFiles: [...new Set(criticalFiles)],
+    findings: [
+      ...new Map(findings.map((finding) => [finding.id, finding])).values(),
+    ],
     analysedAt: record.analysedAt,
   };
 }
@@ -279,10 +308,11 @@ export function diffSnapshots(
     (key) => !currentIssues.has(key),
   );
 
-  // A linked issue replaced: one key left and another arrived in the
-  // same interval. Reported as a replacement, not two loose events,
-  // when the counts line up one for one.
-  if (addedKeys.length > 0 && addedKeys.length === removedKeys.length) {
+  // A linked issue replaced: exactly one key left and one arrived in
+  // the same interval. With several each way there is no evidence
+  // which replaced which, so those stay loose added/removed events
+  // rather than invented pairings.
+  if (addedKeys.length === 1 && removedKeys.length === 1) {
     addedKeys.forEach((added, index) => {
       const removed = removedKeys[index] ?? "";
       changes.push({

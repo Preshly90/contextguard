@@ -1,5 +1,10 @@
 # Bitbucket read inside the Rovo agent
 
+Status, 17 December 2026: still not claimed. The dashboard read
+works, the MCP tool path returned a live direct-read summary, and
+the Rovo app agent still returns the honest supplied-context
+fallback. The record below is how that was established.
+
 ## Symptom
 
 Dashboard analysis reads Bitbucket after consent on the demo site.

@@ -2,7 +2,7 @@
 
 ## Automated
 
-`npm test` runs the unit suite (114 tests at the final-gaps build).
+`npm test` runs the unit suite (123 tests in the current code).
 Coverage: correlation including lookalikes and lowercase keys, all
 six rules trigger and non-trigger, confidence tiers, change
 detection for every named change type, investigation report sections
@@ -11,7 +11,9 @@ states, Teamwork Graph success, empty and error labelling with the
 corrected schema fixture, pagination merging and truncation, 429
 retry and messaging, requireWorkItem on and off, editable follow-up
 preview overrides, audit log bounding and malformed storage,
-workspace and repository normalisation, both MCP tool contracts.
+workspace and repository normalisation, both MCP tool contracts,
+Merge Readiness Score, Blast Radius Map, Risk Timeline Replay and
+Smart Reviewer Routing, and the 17 December debug regressions.
 `npm run typecheck` and Forge lint must be clean.
 
 ## Live, demo site
@@ -42,6 +44,10 @@ the sharing link, production deployment for judges.
 7. MCP probe: `node scripts/mcp-probe.mjs --external` passes layers
    one and two; external invocation only claimed when run with
    consent.
+8. Intelligence output: merge readiness score with deductions, blast
+   radius, timeline replay and reviewer routing render on the
+   dashboard and appear in the agent and MCP result summary. Not
+   claimed live until this passes on a deployed build.
 
 ## Not covered
 
