@@ -1,8 +1,7 @@
 # VANTIQ — Codegeist 2026 Forge app.
 #
 # app.id below is the real registered app id. Do not replace it with
-# a placeholder. The rovo:agent and rovo:mcp module keys keep their
-# original contextguard-* names deliberately; display names are VANTIQ.
+# a placeholder. Module keys are vantiq-*; display names are VANTIQ.
 #
 # A clearer view of engineering risk.
 # Architecture: docs/architecture.md. The dashboard is the Jira global
@@ -25,7 +24,7 @@ modules:
       title: VANTIQ
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
   rovo:agent:
-    - key: contextguard-agent
+    - key: vantiq-agent
       name: VANTIQ
       description: >-
         Engineering intelligence for delivery risk. Checks a Bitbucket
@@ -82,7 +81,7 @@ modules:
         - analyze-pull-request
         - analyze-supplied-context
   rovo:mcp:
-    - key: contextguard-mcp
+    - key: vantiq-mcp
       name: VANTIQ MCP
       tools:
         - analyze-pull-request

@@ -14,7 +14,7 @@ From `manifest.yml`:
 
 ```yaml
 rovo:mcp:
-  - key: contextguard-mcp
+  - key: vantiq-mcp
     name: VANTIQ MCP
     tools:
       - analyze-pull-request

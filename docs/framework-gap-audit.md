@@ -386,10 +386,13 @@ client invocation, which has not been run.
 
 The app was renamed ContextGuard to VANTIQ on 16 December 2026.
 Display names in the manifest, Rovo agent, MCP server, dashboard,
-README, docs and privacy policy are VANTIQ; the `contextguard-agent`
-and `contextguard-mcp` module keys, the audit-log storage key and the
-`contextguard-demo` Bitbucket repository keep their original names
-deliberately. Development 5.3.0 and production 4.2.0, the renamed
+README, docs and privacy policy are VANTIQ. On 17 December 2026 the
+remaining internal names were also changed: module keys are now
+`vantiq-agent` and `vantiq-mcp`, the audit-log storage key is
+`vantiq:audit-log:v1` (with migration from the pre-rename key). The
+Bitbucket sample repository slug could not be renamed with the
+available token, which lacks the admin repository scope; it remains
+`contextguard-demo` until renamed by an admin. Development 5.3.0 and production 4.2.0, the renamed
 build, were deployed on 16 December 2026 and verified on the judge
 test site. That supersedes the 14 December deployed versions above.
 

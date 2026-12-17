@@ -207,8 +207,8 @@ never committed to this repository.
   verified live on the demo site. Change detection was proven
   across two analyses of the same pull request with a blocked label
   added between them. Tests pass 145 of 145.
-- Deployed state, 17 December 2026: development 5.5.0 and
-  production 4.4.0, the renamed VANTIQ build, live verified on
+- Deployed state, 17 December 2026: development 5.6.0 and
+  production 4.5.0, the renamed VANTIQ build, live verified on
   the demo site (PR #3, Merge Readiness 68/100). Workspace and
   repository selectors are verified
   live on the demo site, populating from Bitbucket. The MCP tool
@@ -231,5 +231,5 @@ sensitive areas, knowledge and connected context, a Risk Timeline
 Replay of timestamped evidence, and Smart Reviewer Routing by
 sensitive area, blocker and connected people. The same intelligence
 is returned to the dashboard, Rovo agent and MCP tools. These
-features are deployed in development 5.5.0 and production 4.4.0
+features are deployed in development 5.6.0 and production 4.5.0
 and were live verified on the demo site on 17 December 2026.

@@ -232,6 +232,10 @@ function bitbucketPath(
   return suffix ? `${base}/${suffix}` : base;
 }
 
+const AUDIT_LOG_KEY = "vantiq:audit-log:v1";
+// Pre-rename storage key, read once for migration then deleted.
+const LEGACY_AUDIT_LOG_KEY = "contextguard:audit-log:v1";
+
 /** Live ports. Every call runs as the invoking user, never as the app. */
 const ports: AnalysisPorts = {
   async fetchJiraIssue(issueKey) {
@@ -429,11 +433,18 @@ const ports: AnalysisPorts = {
   },
 
   async getAuditLog() {
-    return kvs.get("contextguard:audit-log:v1");
+    const current = await kvs.get(AUDIT_LOG_KEY);
+    if (current !== undefined && current !== null) return current;
+    const legacy = await kvs.get(LEGACY_AUDIT_LOG_KEY);
+    if (legacy !== undefined && legacy !== null) {
+      await kvs.set(AUDIT_LOG_KEY, legacy);
+      await kvs.delete(LEGACY_AUDIT_LOG_KEY);
+    }
+    return legacy;
   },
 
   async setAuditLog(entries) {
-    await kvs.set("contextguard:audit-log:v1", entries);
+    await kvs.set(AUDIT_LOG_KEY, entries);
   },
 
   async linkJiraIssues(inwardIssueKey, outwardIssueKey, linkType) {
